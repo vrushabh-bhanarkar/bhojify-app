@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" class="h-full">
+
+<head>
+               <link rel="manifest" href="https://resteraunt.n2nhostings.com/manifest.json?url=customer-display&hash=terrace-tales" crossorigin="use-credentials">
+        <meta name="theme-color" content="#ffffff">
+    <meta name="description" content="RestPOS">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="kK6lN1IWmeZjj1WCSPPHPqWiTulhl4o5HMbP4pB9">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/trix/1.3.1/trix.min.css" />
+
+
+    <link rel="apple-touch-icon" sizes="180x180" href="https://resteraunt.n2nhostings.com/img/favicons/apple-touch-icon.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="https://resteraunt.n2nhostings.com/img/favicons/android-chrome-192x192.png">
+    <link rel="icon" type="image/png" sizes="512x512" href="https://resteraunt.n2nhostings.com/img/favicons/android-chrome-512x512.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="https://resteraunt.n2nhostings.com/img/favicons/favicon-16x16.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="https://resteraunt.n2nhostings.com/img/favicons/favicon-32x32.png">
+    <link rel="shortcut icon" href="https://resteraunt.n2nhostings.com/img/favicons/favicon.ico">
+
+
+    <meta name="msapplication-TileColor" content="#ffffff">
+    <meta name="msapplication-TileImage" content="https://resteraunt.n2nhostings.com/img/logo.png">
+
+    <title>RestPOS</title>
+
+    <!-- Scripts -->
+    <link rel="preload" as="style" href="https://resteraunt.n2nhostings.com/build/assets/app-C9mjuVuD.css" /><link rel="preload" as="style" href="https://resteraunt.n2nhostings.com/build/assets/datepicker-DLZKEe4X.css" /><link rel="modulepreload" as="script" href="https://resteraunt.n2nhostings.com/build/assets/app-BSwrTg7L.js" /><link rel="modulepreload" as="script" href="https://resteraunt.n2nhostings.com/build/assets/vendor-BxMJaquD.js" /><link rel="modulepreload" as="script" href="https://resteraunt.n2nhostings.com/build/assets/ui-CnYY5jDk.js" /><link rel="modulepreload" as="script" href="https://resteraunt.n2nhostings.com/build/assets/apexcharts-CHlfv2MA.js" /><link rel="modulepreload" as="script" href="https://resteraunt.n2nhostings.com/build/assets/sweetalert2-C0u8rGqG.js" /><link rel="modulepreload" as="script" href="https://resteraunt.n2nhostings.com/build/assets/datepicker-DmevhsUw.js" /><link rel="stylesheet" href="https://resteraunt.n2nhostings.com/build/assets/app-C9mjuVuD.css" data-navigate-track="reload" /><link rel="stylesheet" href="https://resteraunt.n2nhostings.com/build/assets/datepicker-DLZKEe4X.css" data-navigate-track="reload" /><script type="module" src="https://resteraunt.n2nhostings.com/build/assets/app-BSwrTg7L.js" data-navigate-track="reload"></script>
+    <!-- Styles -->
+    <!-- Livewire Styles --><style >[wire\:loading][wire\:loading], [wire\:loading\.delay][wire\:loading\.delay], [wire\:loading\.inline-block][wire\:loading\.inline-block], [wire\:loading\.inline][wire\:loading\.inline], [wire\:loading\.block][wire\:loading\.block], [wire\:loading\.flex][wire\:loading\.flex], [wire\:loading\.table][wire\:loading\.table], [wire\:loading\.grid][wire\:loading\.grid], [wire\:loading\.inline-flex][wire\:loading\.inline-flex] {display: none;}[wire\:loading\.delay\.none][wire\:loading\.delay\.none], [wire\:loading\.delay\.shortest][wire\:loading\.delay\.shortest], [wire\:loading\.delay\.shorter][wire\:loading\.delay\.shorter], [wire\:loading\.delay\.short][wire\:loading\.delay\.short], [wire\:loading\.delay\.default][wire\:loading\.delay\.default], [wire\:loading\.delay\.long][wire\:loading\.delay\.long], [wire\:loading\.delay\.longer][wire\:loading\.delay\.longer], [wire\:loading\.delay\.longest][wire\:loading\.delay\.longest] {display: none;}[wire\:offline][wire\:offline] {display: none;}[wire\:dirty]:not(textarea):not(input):not(select) {display: none;}:root {--livewire-progress-bar-color: #000000;}[x-cloak] {display: none !important;}[wire\:cloak] {display: none !important;}dialog#livewire-error::backdrop {background-color: rgba(0, 0, 0, .6);}</style>
+
+    <style>
+    #main-content { overflow: hidden; height: 100%; }
+    #main-content main { height: 100%; }
+</style>
+
+    <style>
+    :root {
+        --color-base: 5, 150, 105;
+        --livewire-progress-bar-color: #059669;
+    }
+</style>
+
+
+            <link href="https://resteraunt.n2nhostings.com/css/app-custom.css" rel="stylesheet">
+    
+
+    <script>
+        if (localStorage.getItem('color-theme') === 'dark' || (!('color-theme' in localStorage) && window.matchMedia(
+                '(prefers-color-scheme: dark)').matches)) {
+            document.documentElement.classList.add('dark')
+        } else {
+            document.documentElement.classList.remove('dark')
+        }
+    </script>
+
+
+    
+    </head>
+
+
+<body class="font-sans antialiased dark:bg-gray-900 h-full min-h-0" id="main-body">
+    <div
+    id="global-offline-banner"
+    class="hidden fixed top-0 inset-x-0 z-[9999] bg-red-600 text-white text-center text-sm font-semibold px-6 py-2.5 shadow-md"
+    role="status"
+    aria-live="polite"
+>
+    No internet connection
+</div>
+
+<style>
+    body {
+        --offline-banner-offset: 0px;
+    }
+
+    body.offline-banner-visible {
+        --offline-banner-offset: 40px;
+        padding-top: 40px;
+    }
+
+    body.offline-banner-visible nav.fixed {
+        top: var(--offline-banner-offset);
+    }
+
+    body.offline-banner-visible #sidebar {
+        top: var(--offline-banner-offset);
+        height: calc(100% - var(--offline-banner-offset));
+    }
+
+    body.offline-banner-visible #sidebarBackdrop.fixed {
+        top: var(--offline-banner-offset);
+    }
+</style>
+
+<script>
+    (function () {
+        if (window.__globalOfflineBannerInitialized) {
+            return;
+        }
+        window.__globalOfflineBannerInitialized = true;
+
+        function getBanner() {
+            return document.getElementById('global-offline-banner');
+        }
+
+        function updateOfflineBanner() {
+            var banner = getBanner();
+            if (!banner) {
+                return;
+            }
+
+            var isOffline = !navigator.onLine;
+            banner.classList.toggle('hidden', !isOffline);
+            document.body.classList.toggle('offline-banner-visible', isOffline);
+        }
+
+        window.addEventListener('online', updateOfflineBanner);
+        window.addEventListener('offline', updateOfflineBanner);
+        document.addEventListener('DOMContentLoaded', updateOfflineBanner);
+        document.addEventListener('livewire:navigated', updateOfflineBanner);
+
+        updateOfflineBanner();
+    })();
+</script>
+
+
+    <div class="flex rtl:flex-row-reverse  overflow-hidden bg-gray-50 dark:bg-gray-900 h-screen">
+
+        <div id="main-content"
+            class="relative w-full h-full overflow-y-auto bg-gray-50  dark:bg-gray-900">
+            <main>
+                    <div wire:snapshot="{&quot;data&quot;:{&quot;orderItems&quot;:[[],{&quot;s&quot;:&quot;arr&quot;}],&quot;subTotal&quot;:0,&quot;total&quot;:0,&quot;discount&quot;:0,&quot;orderNumber&quot;:null,&quot;taxes&quot;:[[],{&quot;s&quot;:&quot;arr&quot;}],&quot;extraCharges&quot;:[[],{&quot;s&quot;:&quot;arr&quot;}],&quot;tip&quot;:0,&quot;deliveryFee&quot;:0,&quot;orderType&quot;:null,&quot;status&quot;:&quot;idle&quot;,&quot;cashDue&quot;:null,&quot;qrCodeImageUrl&quot;:null,&quot;formattedOrderNumber&quot;:null,&quot;refreshKey&quot;:0},&quot;memo&quot;:{&quot;id&quot;:&quot;jBOf8bgRlteshNZaPV4m&quot;,&quot;name&quot;:&quot;customer-display&quot;,&quot;path&quot;:&quot;customer-display&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;},&quot;checksum&quot;:&quot;b25e4e99055306a0cc272091a4f4e166e0e8ff1545cff29a8c1390835eee9754&quot;}" wire:effects="[]" wire:id="jBOf8bgRlteshNZaPV4m" class="h-[100dvh] min-h-0 flex flex-col overflow-hidden bg-gray-50 w-full"  wire:poll.2s >
+
+    <!--[if BLOCK]><![endif]-->        <div class="flex flex-1 flex-col min-h-0 w-full max-w-2xl mx-auto">
+        <!-- Header -->
+        <div class="shrink-0 w-full flex flex-col items-center px-4 pt-2 pb-1 relative">
+            <!--[if BLOCK]><![endif]-->                <!--[if BLOCK]><![endif]-->    <img src="https://resteraunt.n2nhostings.com/user-uploads/logo/2e56aa09a3b27b3377dcaa2dc1d1bb70.jpg" alt="Terrace Tales" class="h-10 mb-1 object-contain shrink-0 dark:hidden h-10 mb-1" />
+    <img src="https://resteraunt.n2nhostings.com/user-uploads/logo/2e56aa09a3b27b3377dcaa2dc1d1bb70.jpg" alt="Terrace Tales" class="h-10 mb-1 object-contain shrink-0 hidden dark:block h-10 mb-1" />
+<!--[if ENDBLOCK]><![endif]-->            <!--[if ENDBLOCK]><![endif]-->            <div class="text-lg font-bold text-gray-800 tracking-wide">Terrace Tales</div>
+            <div class="flex flex-row items-center gap-2 mt-0.5">
+
+                    <span class="text-base text-gray-500 font-medium"><span class="font-bold text-gray-800">
+                        Order #
+                    </span></span>
+
+                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->            </div>
+        </div>
+        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->        <!-- Item List -->
+        <div id="customer-display-items-list" class="flex-1 min-h-0 w-full flex flex-col gap-0 overflow-y-auto" data-item-count="0">
+                        <!-- Heading Row -->
+            <div class="sticky top-0 z-10 flex items-center px-3 py-1 bg-gray-50 border-b border-gray-200 text-[10px] font-semibold text-gray-500 uppercase tracking-wider">
+                <div class="w-7 text-center shrink-0">#</div>
+                <div class="w-10 text-center shrink-0">Qty</div>
+                <div class="flex-1 pl-2 min-w-0">Item Name</div>
+                <div class="w-20 text-right shrink-0">Amount</div>
+            </div>
+            <!--[if BLOCK]><![endif]-->                <div class="flex flex-col items-center justify-center py-16 bg-white rounded-lg">
+                    <svg class="w-14 h-14 text-gray-200 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" />
+                    </svg>
+                    <div class="text-gray-300 text-lg">No record found</div>
+                </div>
+            <!--[if ENDBLOCK]><![endif]-->        </div>
+
+        <!-- Summary (sticky at bottom) -->
+        <div class="shrink-0 w-full border-t border-gray-200 bg-gray-50 shadow-[0_-4px_12px_rgba(0,0,0,0.06)]">
+            <div class="bg-white rounded-t-lg px-4 py-3 flex flex-col gap-1.5 text-base shadow-sm">
+                <div class="flex justify-between">
+                    <span class="text-gray-500">Sub Total</span>
+                    <span class="font-semibold text-gray-700">₹0.00</span>
+                </div>
+                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                <div class="border-t border-dashed border-gray-200 my-1.5"></div>
+                <div class="flex justify-between items-center">
+                    <span class="font-bold text-xl text-gray-900">Total</span>
+                    <span class="font-bold text-2xl text-skin-base">₹0.00</span>
+                </div>
+            </div>
+
+            <div class="w-full text-center py-2 px-4 bg-gray-50">
+                <div class="text-base text-gray-400 font-medium">Thank you for your order!</div>
+                <div class="text-xs text-gray-300 mt-0.5">Please review your order and proceed to payment.</div>
+            </div>
+        </div>
+        </div>
+    <!--[if ENDBLOCK]><![endif]--></div>
+
+                
+            </main>
+
+
+        </div>
+
+
+    </div>
+
+    
+
+    <script src="https://resteraunt.n2nhostings.com/vendor/livewire/livewire.min.js?id=a60c5ee6"   data-csrf="kK6lN1IWmeZjj1WCSPPHPqWiTulhl4o5HMbP4pB9" data-update-uri="/livewire/update" data-navigate-once="true"></script>
+
+    <script>
+    function updateLivewireScript() {
+        const livewireScript = document.querySelector('script[data-update-uri]');
+
+        if (livewireScript) {
+            const updateUri = livewireScript.getAttribute('data-update-uri');
+            const currentUrl = window.location.href;
+
+            if (currentUrl.includes('/public')) {
+                const publicIndex = currentUrl.indexOf('/public');
+                const baseUrl = currentUrl.substring(0, publicIndex + 7); // +7 to include '/public'
+                livewireScript.setAttribute('data-update-uri', baseUrl + '/livewire/update');
+            }
+        }
+    }
+
+    // Run on DOMContentLoaded
+    document.addEventListener('DOMContentLoaded', () => {
+        updateLivewireScript();
+    });
+
+    // Run on load
+    window.addEventListener('load', () => {
+        updateLivewireScript();
+    });
+
+
+    document.addEventListener('livewire:navigated', () => {
+            // Your function to be called on every route change
+        updateLivewireScript();
+
+    });
+</script>
+
+<script>
+    document.addEventListener('livewire:init', () => {
+        Livewire.hook('request', ({ fail }) => {
+            fail(({ status, preventDefault }) => {
+                if (status === 419) {
+                    console.log('Your custom page expiration behavior...');
+                    window.location.reload();
+                }
+            })
+        })
+    })
+</script>
+
+
+
+    <script src="https://resteraunt.n2nhostings.com/vendor/livewire-alert/livewire-alert.js" defer data-navigate-track></script>
+    
+
+    <script>
+        function fullscreenTarget() {
+            return document.documentElement;
+        }
+
+        function openFullscreen() {
+            var elem = fullscreenTarget();
+            if (!document.fullscreenElement && !document.webkitFullscreenElement && !document.msFullscreenElement) {
+                if (elem.requestFullscreen) {
+                    elem.requestFullscreen();
+                } else if (elem.webkitRequestFullscreen) {
+                    elem.webkitRequestFullscreen();
+                } else if (elem.msRequestFullscreen) {
+                    elem.msRequestFullscreen();
+                }
+            } else {
+                if (document.exitFullscreen) {
+                    document.exitFullscreen();
+                } else if (document.webkitExitFullscreen) {
+                    document.webkitExitFullscreen();
+                } else if (document.msExitFullscreen) {
+                    document.msExitFullscreen();
+                }
+            }
+        }
+    </script>
+
+    <script>
+    if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+            navigator.serviceWorker.register("https://resteraunt.n2nhostings.com/service-worker.js")
+                .then(registration => {
+                    console.log('Service Worker registered:', registration);
+                })
+                .catch(error => {
+                    console.log('Service Worker registration failed:', error);
+                });
+        });
+    }
+            var isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+        var isAndroid = /Android/i.test(navigator.userAgent);
+        var isInStandaloneMode = ('standalone' in window.navigator) && window.navigator.standalone;
+
+        window.addEventListener('beforeinstallprompt', (event) => {
+            event.preventDefault();
+            deferredPrompt = event;
+
+            // Prevent repeated prompts in the same session
+            if (!sessionStorage.getItem("pwaDismissed")) {
+                setTimeout(() => {
+                    if (isAndroid) {
+                        showInstallPrompt();
+                    }
+                }, 1000);
+            }
+        });
+        function showInstallPrompt() {
+            if (deferredPrompt) {
+                deferredPrompt.prompt();
+
+                deferredPrompt.userChoice.then(({ outcome }) => {
+                    console.log(`User ${outcome === 'accepted' ? 'accepted' : 'dismissed'} the PWA install`);
+
+                    if (outcome === 'dismissed') {
+                        sessionStorage.setItem("pwaDismissed", "true");
+                    }
+
+                    deferredPrompt = null;
+                });
+            }
+        }
+
+        if (isIOS && !isInStandaloneMode) {
+            // Show instruction only once, on scroll or click
+            const showInstructionsOnce = () => {
+                showIOSInstallInstructions();
+                window.removeEventListener('scroll', showInstructionsOnce);
+                window.removeEventListener('click', showInstructionsOnce);
+            };
+
+            window.addEventListener('scroll', showInstructionsOnce, { once: true });
+            window.addEventListener('click', showInstructionsOnce, { once: true });
+        }
+        // ---------------------- Function to Show iOS Instructions ----------------------
+
+        function showIOSInstallInstructions() {
+            if (document.getElementById('iosInstallInstructions')) return;
+            localStorage.setItem('iosPromptLastShown', new Date().getTime());
+
+            const instructions = document.createElement('div');
+            instructions.id = 'iosInstallInstructions';
+            instructions.innerHTML = `
+                <div style="position: fixed; bottom: 10px; left: 10px; right: 10px; background: #fff; padding: 10px; border: 1px solid #ccc; border-radius: 5px; text-align: center; z-index: 1000;">
+                    <p class="flex items-center justify-center gap-2 m-0">
+                        To install this web app on your phone: tap                          <img class="ml-2" src="https://resteraunt.n2nhostings.com/img/share-ios.svg" alt="Share Icon" style="width: 20px; vertical-align: middle;">
+                    </p>
+                    and then Add to Home Screen.
+                    <button id="closeInstructions" class="block text-center mx-auto" style="margin-top: 10px; padding: 5px 10px;">Close</button>
+                </div>
+            `;
+            document.body.appendChild(instructions);
+
+            document.getElementById('closeInstructions').addEventListener('click', function () {
+                document.getElementById('iosInstallInstructions').remove();
+            });
+        }
+    </script>
+    <script>
+    console.log('📡 Pusher broadcast is disabled');
+</script>
+        <script>
+        (function () {
+            let prevItemCount = 0;
+
+            function getItemCount() {
+                const list = document.getElementById('customer-display-items-list');
+                if (!list) {
+                    return 0;
+                }
+                return parseInt(list.getAttribute('data-item-count') || '0', 10);
+            }
+
+            function scrollToLatestItem() {
+                const list = document.getElementById('customer-display-items-list');
+                if (!list) {
+                    return;
+                }
+                const count = getItemCount();
+                if (count > prevItemCount) {
+                    requestAnimationFrame(function () {
+                        list.scrollTop = list.scrollHeight;
+                    });
+                }
+                prevItemCount = count;
+            }
+
+            function initItemCount() {
+                prevItemCount = getItemCount();
+            }
+
+            document.addEventListener('DOMContentLoaded', initItemCount);
+
+            document.addEventListener('livewire:init', function () {
+                Livewire.hook('morph.updated', function () {
+                    scrollToLatestItem();
+                });
+            });
+        })();
+    </script>
+
+    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->        <script src="https://cdnjs.cloudflare.com/ajax/libs/trix/1.3.1/trix.min.js"></script>
+
+</body>
+
+</html>

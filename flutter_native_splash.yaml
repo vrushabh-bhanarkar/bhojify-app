@@ -1,0 +1,16 @@
+flutter_native_splash:
+  color: "#FFFFFF"
+  color_dark: "#0F172A"
+  image: "lib/core/utils/images/Bhojify_Icon_Light_1024.png"
+  image_dark: "lib/core/utils/images/Bhojify_Play_Store_Icon_512.png"
+
+  android_12:
+    color: "#FFFFFF"
+    color_dark: "#0F172A"
+    image: "lib/core/utils/images/Bhojify_Icon_Light_1024.png"
+    icon_background_color: "#FFFFFF"
+    image_dark: "lib/core/utils/images/Bhojify_Play_Store_Icon_512.png"
+    icon_background_color_dark: "#1E2124"
+
+  web: true
+  fullscreen: false

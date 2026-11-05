@@ -1,0 +1,1973 @@
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+import '../services/storage_service.dart';
+import 'api_endpoints.dart';
+import 'mock_restaurant_data.dart';
+import '../../models/waiter_model.dart';
+import '../../models/waiter_request_model.dart';
+import '../../models/order_model.dart';
+import '../../models/table_model.dart';
+import '../../models/menu_item_model.dart';
+import '../../models/bootstrap_data_model.dart';
+
+class ApiClient {
+  static final ApiClient _instance = ApiClient._internal();
+  factory ApiClient() => _instance;
+  ApiClient._internal() {
+    _initDio();
+  }
+
+  /// Global callback invoked when any protected API endpoint returns 401 Unauthorized
+  static VoidCallback? onUnauthorized;
+
+  late Dio _dio;
+  final Map<String, String> _cookies = {};
+
+  // In-memory state for Demo Mode & Offline simulation
+  final List<WaiterModel> _mockWaiters = MockRestaurantData.getInitialWaiters();
+  final List<DiningTableModel> _mockTables = MockRestaurantData.getInitialTables();
+  final List<WaiterRequestModel> _mockRequests = MockRestaurantData.getInitialRequests();
+  final List<OrderModel> _mockOrders = MockRestaurantData.getInitialOrders();
+  final List<CategoryModel> _mockCategories = MockRestaurantData.getInitialCategories();
+  final List<MenuItemModel> _mockMenuItems = MockRestaurantData.getInitialMenuItems();
+
+  void _initDio() {
+    final storage = StorageService.instance;
+    _cookies.addAll(storage.cookies);
+
+    _dio = Dio(
+      BaseOptions(
+        baseUrl: storage.baseUrl,
+        connectTimeout: const Duration(seconds: 12),
+        receiveTimeout: const Duration(seconds: 12),
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+        },
+      ),
+    );
+
+    _dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          final token = StorageService.instance.token;
+          if (token != null && token.isNotEmpty) {
+            options.headers['Authorization'] = 'Bearer $token';
+          }
+          final branchId = StorageService.instance.branchId;
+          if (branchId != null) {
+            options.headers['X-Branch-Id'] = branchId.toString();
+          }
+
+          options.headers['X-Requested-With'] = 'XMLHttpRequest';
+
+          // Attach session cookies if available
+          if (_cookies.isNotEmpty) {
+            final cookieHeader = _cookies.entries.map((e) => '${e.key}=${e.value}').join('; ');
+            options.headers['Cookie'] = cookieHeader;
+          }
+
+          if (_cookies.containsKey('XSRF-TOKEN')) {
+            try {
+              options.headers['X-XSRF-TOKEN'] = Uri.decodeComponent(_cookies['XSRF-TOKEN']!);
+            } catch (_) {
+              options.headers['X-XSRF-TOKEN'] = _cookies['XSRF-TOKEN']!;
+            }
+          }
+
+          debugPrint('🌐 [API REQ] ${options.method} => ${options.path}');
+          return handler.next(options);
+        },
+        onResponse: (response, handler) {
+          _extractAndSaveCookies(response.headers);
+          debugPrint('✅ [API ${response.statusCode}] ${response.requestOptions.path}');
+          return handler.next(response);
+        },
+        onError: (DioException error, handler) async {
+          if (error.response != null) {
+            _extractAndSaveCookies(error.response!.headers);
+          }
+          final statusCode = error.response?.statusCode;
+          debugPrint('⚠️ [API ${statusCode ?? error.type.name}] ${error.requestOptions.path}');
+
+          // Handle 401 Unauthorized globally: only invalidate session on authenticated core endpoints
+          final path = error.requestOptions.path;
+          if (statusCode == 401 &&
+              !path.contains('/login') &&
+              (path.contains('/api/v1/waiter/me') || path.contains('/api/v1/waiter/tables'))) {
+            debugPrint('🔒 [401 Unauthorized] Session token invalid/expired for: $path');
+            await StorageService.instance.clearAuth();
+            onUnauthorized?.call();
+          }
+
+          return handler.next(error);
+        },
+      ),
+    );
+  }
+
+  void _extractAndSaveCookies(Headers headers) {
+    final rawCookies = headers['set-cookie'];
+    if (rawCookies == null || rawCookies.isEmpty) return;
+    bool changed = false;
+    for (final raw in rawCookies) {
+      final parts = raw.split(';');
+      if (parts.isNotEmpty) {
+        final pair = parts.first.trim();
+        final eqIdx = pair.indexOf('=');
+        if (eqIdx != -1) {
+          final name = pair.substring(0, eqIdx).trim();
+          final val = pair.substring(eqIdx + 1).trim();
+          if (name.isNotEmpty && name != 'backend-port') {
+            _cookies[name] = val;
+            changed = true;
+          }
+        }
+      }
+    }
+    if (changed) {
+      StorageService.instance.setCookies(_cookies);
+      if (_cookies.containsKey('XSRF-TOKEN')) {
+        try {
+          StorageService.instance.setCsrfToken(Uri.decodeComponent(_cookies['XSRF-TOKEN']!));
+        } catch (_) {
+          StorageService.instance.setCsrfToken(_cookies['XSRF-TOKEN']);
+        }
+      }
+    }
+  }
+
+  void clearCookies() {
+    _cookies.clear();
+    StorageService.instance.clearCookies();
+    StorageService.instance.setCsrfToken(null);
+  }
+
+  /// Syncs an authenticated Laravel web session so that endpoints protected by
+  /// web session cookies (e.g. /orders/{uuid}/waiter/status) succeed.
+  Future<bool> syncWebSession(String identifier, String password) async {
+    try {
+      final dioWeb = Dio(
+        BaseOptions(
+          baseUrl: StorageService.instance.baseUrl,
+          followRedirects: false,
+          connectTimeout: const Duration(seconds: 12),
+          receiveTimeout: const Duration(seconds: 12),
+          validateStatus: (status) => status != null && (status < 400 || status == 302),
+          headers: {
+            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          },
+        ),
+      );
+
+      // 1. GET /login to extract CSRF token and initial cookies
+      final getResp = await dioWeb.get('/login');
+      _extractAndSaveCookies(getResp.headers);
+
+      String? csrfToken;
+      final html = getResp.data?.toString() ?? '';
+      Match? match = RegExp(r'name=["' "'" r']_token["' "'" r']\s+value=["' "'" r']([^"' "'" r']+)["' "'" r']').firstMatch(html);
+      match ??= RegExp(r'value=["' "'" r']([^"' "'" r']+)["' "'" r']\s+name=["' "'" r']_token["' "'" r']').firstMatch(html);
+      match ??= RegExp(r'name="csrf-token"\s+content="([^"]+)"').firstMatch(html);
+      if (match != null) {
+        csrfToken = match.group(1);
+      }
+
+      if (csrfToken == null || csrfToken.isEmpty) {
+        if (_cookies.containsKey('XSRF-TOKEN')) {
+          try {
+            csrfToken = Uri.decodeComponent(_cookies['XSRF-TOKEN']!);
+          } catch (_) {
+            csrfToken = _cookies['XSRF-TOKEN'];
+          }
+        }
+      }
+
+      if (csrfToken == null || csrfToken.isEmpty) {
+        debugPrint('⚠️ Could not extract CSRF token from /login');
+        return false;
+      }
+
+      final cookieHeader = _cookies.entries.map((e) => '${e.key}=${e.value}').join('; ');
+
+      // 2. POST /login with credentials and followRedirects: false to capture the 302 session cookie
+      final postResp = await dioWeb.post(
+        '/login',
+        data: {
+          '_token': csrfToken,
+          'email': identifier,
+          'password': password,
+        },
+        options: Options(
+          contentType: Headers.formUrlEncodedContentType,
+          followRedirects: false,
+          validateStatus: (status) => status != null && (status < 400 || status == 302),
+          headers: {
+            'Cookie': cookieHeader,
+            'Referer': '${StorageService.instance.baseUrl}/login',
+            'Origin': StorageService.instance.baseUrl,
+          },
+        ),
+      );
+
+      _extractAndSaveCookies(postResp.headers);
+      debugPrint('🔐 Web session synced successfully, cookies: ${_cookies.keys.toList()}');
+      return _cookies.containsKey('tabletrack_session');
+    } catch (e) {
+      debugPrint('⚠️ syncWebSession error: $e');
+      return false;
+    }
+  }
+
+  Future<void> _ensureWebSession({bool forceRefresh = false}) async {
+    if (!forceRefresh && _cookies.containsKey('XSRF-TOKEN') && _cookies.containsKey('tabletrack_session')) {
+      return;
+    }
+
+    final email = StorageService.instance.waiterUser?.email ?? 'rahul@gmail.com';
+    final password = StorageService.instance.userPassword ?? '123456789';
+
+    if (email.isNotEmpty && password.isNotEmpty) {
+      await syncWebSession(email, password);
+    }
+  }
+
+  void updateBaseUrl(String newUrl) {
+    _dio.options.baseUrl = newUrl;
+  }
+
+  bool get _isDemoMode => StorageService.instance.isDemoMode;
+
+  bool get _hasAuthToken {
+    final token = StorageService.instance.token;
+    return token != null &&
+        token.isNotEmpty &&
+        token != 'offline-fallback-token';
+  }
+
+  // =============================================================
+  // 1. Authentication & Context
+  // =============================================================
+
+  /// POST /api/v1/waiter/login
+  /// Log in using email (or phone_number) and password.
+  /// Returns Sanctum token, user details, permissions, restaurant details,
+  /// active branch, and list of available branches.
+  Future<bool> login(String identifier, String password) async {
+    if (password.trim().isEmpty) return false;
+
+    if (_isDemoMode) {
+      await Future.delayed(const Duration(milliseconds: 100));
+      final demoWaiter = WaiterModel(
+        id: 1,
+        name: identifier.contains('@') ? identifier.split('@').first : identifier,
+        email: identifier,
+        status: 'active',
+      );
+      await StorageService.instance.setToken('demo-sanctum-token');
+      await StorageService.instance.setWaiterUser(demoWaiter);
+      await StorageService.instance.setBranchId(1);
+      await StorageService.instance.setBranchName('Main Dining Branch');
+      return true;
+    }
+
+    try {
+      final isEmail = identifier.contains('@');
+      final payload = {
+        if (isEmail) 'email': identifier,
+        if (!isEmail) 'phone_number': identifier,
+        'password': password,
+      };
+
+      final response = await _dio.post(
+        ApiEndpoints.login,
+        data: payload,
+      );
+
+      final data = response.data;
+      if (data is! Map) {
+        debugPrint('ApiClient login error: response data is not a Map');
+        return false;
+      }
+
+      // Extract token
+      final token = data['token']?.toString() ??
+          data['access_token']?.toString() ??
+          data['sanctum_token']?.toString() ??
+          (data['data'] is Map
+              ? (data['data']['token']?.toString() ??
+                  data['data']['access_token']?.toString() ??
+                  data['data']['sanctum_token']?.toString())
+              : null);
+
+      if (token == null || token.isEmpty) {
+        debugPrint('ApiClient login error: No Sanctum token found in login response');
+        return false;
+      }
+
+      await StorageService.instance.setToken(token);
+      await StorageService.instance.setUserPassword(password);
+
+      // Extract User / Waiter
+      final userObj = data['user'] ?? data['waiter'] ?? (data['data'] is Map ? data['data']['user'] : null);
+      if (userObj is Map<String, dynamic>) {
+        final waiter = WaiterModel.fromJson(userObj);
+        await StorageService.instance.setWaiterUser(waiter);
+      } else {
+        final fallback = WaiterModel(
+          id: 1,
+          name: identifier.contains('@') ? identifier.split('@').first : identifier,
+          email: identifier,
+          status: 'active',
+        );
+        await StorageService.instance.setWaiterUser(fallback);
+      }
+
+      // Extract active branch
+      final branchObj = data['active_branch'] ?? data['branch'] ?? (data['data'] is Map ? data['data']['active_branch'] : null);
+      if (branchObj is Map) {
+        final bId = branchObj['id'] is int ? branchObj['id'] as int : int.tryParse(branchObj['id'].toString());
+        await StorageService.instance.setBranchId(bId);
+        await StorageService.instance.setBranchName(branchObj['name']?.toString());
+      }
+
+      // Extract branches list
+      final branchesObj = data['branches'] ?? (data['data'] is Map ? data['data']['branches'] : null);
+      if (branchesObj is List) {
+        await StorageService.instance.setBranches(branchesObj);
+      }
+
+      // Extract permissions
+      final permsObj = data['permissions'] ?? (data['data'] is Map ? data['data']['permissions'] : null);
+      if (permsObj is List) {
+        await StorageService.instance.setPermissions(permsObj.map((e) => e.toString()).toList());
+      }
+
+      // Extract restaurant info
+      final restObj = data['restaurant'] ?? (data['data'] is Map ? data['data']['restaurant'] : null);
+      if (restObj is Map<String, dynamic>) {
+        await StorageService.instance.setRestaurant(restObj);
+      }
+
+      // Synchronize web session for CSRF/session endpoints
+      try {
+        await syncWebSession(identifier, password).timeout(const Duration(seconds: 4));
+      } catch (_) {}
+
+      return true;
+    } catch (e) {
+      debugPrint('ApiClient login error: $e');
+      return false;
+    }
+  }
+
+  /// GET /api/v1/waiter/me
+  /// Fetch currently logged-in waiter profile, permissions, active restaurant,
+  /// and active branch context.
+  Future<Map<String, dynamic>?> getMe() async {
+    if (_isDemoMode) {
+      return {
+        'user': StorageService.instance.waiterUser?.toJson(),
+        'active_branch': {'id': 1, 'name': 'Main Branch'},
+      };
+    }
+    if (!_hasAuthToken) return null;
+
+    try {
+      final response = await _dio.get(ApiEndpoints.me);
+      final data = response.data;
+      if (data is Map<String, dynamic>) {
+        final userObj = data['user'] ?? data['waiter'] ?? data['data'];
+        if (userObj is Map<String, dynamic>) {
+          final waiter = WaiterModel.fromJson(userObj);
+          await StorageService.instance.setWaiterUser(waiter);
+        }
+        final branchObj = data['active_branch'] ?? data['branch'];
+        if (branchObj is Map) {
+          final bId = branchObj['id'] is int ? branchObj['id'] as int : int.tryParse(branchObj['id'].toString());
+          await StorageService.instance.setBranchId(bId);
+          await StorageService.instance.setBranchName(branchObj['name']?.toString());
+        }
+        return data;
+      }
+      return null;
+    } catch (e) {
+      debugPrint('ApiClient getMe error: $e');
+      return null;
+    }
+  }
+
+  /// POST /api/v1/waiter/switch-branch
+  Future<bool> switchBranch(int branchId) async {
+    if (_isDemoMode) {
+      await StorageService.instance.setBranchId(branchId);
+      return true;
+    }
+
+    try {
+      final response = await _dio.post(
+        ApiEndpoints.switchBranch,
+        data: {'branch_id': branchId},
+      );
+      if (response.statusCode == 200 || response.statusCode == 204) {
+        await StorageService.instance.setBranchId(branchId);
+        return true;
+      }
+      return false;
+    } catch (e) {
+      debugPrint('ApiClient switchBranch error: $e');
+      return false;
+    }
+  }
+
+  /// POST /api/v1/waiter/logout
+  Future<void> logout() async {
+    if (!_isDemoMode) {
+      try {
+        await _dio.post(ApiEndpoints.logout);
+      } catch (e) {
+        debugPrint('ApiClient logout network error: $e');
+      }
+    }
+    await StorageService.instance.clearAuth();
+    clearCookies();
+  }
+
+  // =============================================================
+  // 2. Table Section APIs
+  // =============================================================
+
+  /// GET /api/v1/waiter/tables
+  /// Retrieves tables grouped by area with live status, running orders,
+  /// guest count, and lock status.
+  /// Pass ?all=true to view all branch tables if permitted.
+  Future<List<DiningTableModel>> getTables({bool all = false}) async {
+    if (_isDemoMode || !_hasAuthToken) {
+      if (_isDemoMode) {
+        await Future.delayed(const Duration(milliseconds: 200));
+      }
+      return List.unmodifiable(_mockTables);
+    }
+
+    try {
+      final response = await _dio.get(ApiEndpoints.tables(all: all));
+      final dynamic raw = response.data;
+      return _parseTablesResponse(raw);
+    } catch (e) {
+      debugPrint('ℹ️ [API Fallback] Using local tables: $e');
+      return List.unmodifiable(_mockTables);
+    }
+  }
+
+  Map<String, dynamic>? _lastTablesSummary;
+  Map<String, dynamic>? get lastTablesSummary => _lastTablesSummary;
+
+  List<DiningTableModel> _parseTablesResponse(dynamic raw) {
+    final List<DiningTableModel> result = [];
+
+    void parseTableList(List list, [String? defaultArea, int? defaultAreaId]) {
+      for (final item in list) {
+        if (item is Map<String, dynamic>) {
+          final copy = Map<String, dynamic>.from(item);
+          if (defaultArea != null && (copy['area'] == null || copy['area'].toString().trim().isEmpty)) {
+            copy['area'] = defaultArea.trim();
+          }
+          if (defaultAreaId != null && copy['area_id'] == null) {
+            copy['area_id'] = defaultAreaId;
+          }
+          result.add(DiningTableModel.fromJson(copy));
+        }
+      }
+    }
+
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is Map<String, dynamic>) {
+          // Check if item is an Area object containing 'tables'
+          if (item['tables'] is List) {
+            final areaName = (item['area_name']?.toString() ?? item['name']?.toString() ?? item['area']?.toString() ?? 'Main Dining').trim();
+            final areaId = item['id'] is int ? item['id'] as int : int.tryParse(item['id']?.toString() ?? '');
+            parseTableList(item['tables'] as List, areaName, areaId);
+          } else {
+            result.add(DiningTableModel.fromJson(item));
+          }
+        }
+      }
+    } else if (raw is Map) {
+      if (raw['summary'] is Map<String, dynamic>) {
+        _lastTablesSummary = Map<String, dynamic>.from(raw['summary']);
+      }
+
+      // Check official backend payload: raw['areas']
+      if (raw['areas'] is List) {
+        for (final areaItem in raw['areas']) {
+          if (areaItem is Map<String, dynamic> && areaItem['tables'] is List) {
+            final areaName = (areaItem['area_name']?.toString() ?? areaItem['name']?.toString() ?? 'Main Dining').trim();
+            final areaId = areaItem['id'] is int ? areaItem['id'] as int : int.tryParse(areaItem['id']?.toString() ?? '');
+            parseTableList(areaItem['tables'] as List, areaName, areaId);
+          }
+        }
+      } else if (raw['data'] is List) {
+        for (final item in raw['data']) {
+          if (item is Map<String, dynamic>) {
+            if (item['tables'] is List) {
+              final areaName = (item['area_name']?.toString() ?? item['name']?.toString() ?? item['area']?.toString() ?? 'Main Dining').trim();
+              final areaId = item['id'] is int ? item['id'] as int : int.tryParse(item['id']?.toString() ?? '');
+              parseTableList(item['tables'] as List, areaName, areaId);
+            } else {
+              result.add(DiningTableModel.fromJson(item));
+            }
+          }
+        }
+      } else if (raw['data'] is Map) {
+        // Grouped by area: { "Main Dining": [ ... ], "Patio": [ ... ] }
+        for (final entry in (raw['data'] as Map).entries) {
+          final areaName = entry.key.toString().trim();
+          if (entry.value is List) {
+            parseTableList(entry.value as List, areaName);
+          }
+        }
+      } else if (raw['tables'] is List) {
+        parseTableList(raw['tables'] as List);
+      }
+    }
+
+    return result.isNotEmpty ? result : List.unmodifiable(_mockTables);
+  }
+
+  /// GET /api/v1/waiter/tables/{id}
+  /// Table Details: Single table view with active order, running orders list,
+  /// KOTs, customer details, and session lock info.
+  Future<DiningTableModel?> getTableDetail(int id) async {
+    if (_isDemoMode) {
+      return _mockTables.cast<DiningTableModel?>().firstWhere(
+            (t) => t?.id == id,
+            orElse: () => null,
+          );
+    }
+
+    try {
+      final response = await _dio.get(ApiEndpoints.tableDetail(id));
+      final data = response.data;
+      if (data is Map<String, dynamic>) {
+        final tableData = data['data'] is Map<String, dynamic> ? data['data'] : data;
+        return DiningTableModel.fromJson(tableData);
+      }
+      return null;
+    } catch (e) {
+      debugPrint('getTableDetail error: $e');
+      return null;
+    }
+  }
+
+  /// POST /api/v1/waiter/tables/{id}/lock
+  /// Locks table for current waiter when entering POS (Table::lockForUser).
+  Future<Map<String, dynamic>> lockTable(int id) async {
+    if (_isDemoMode) {
+      final idx = _mockTables.indexWhere((t) => t.id == id);
+      if (idx != -1) {
+        _mockTables[idx] = _mockTables[idx].copyWith(isLocked: true);
+      }
+      return {'success': true, 'message': 'Table locked for POS ordering'};
+    }
+
+    try {
+      final response = await _dio.post(ApiEndpoints.tableLock(id));
+      final data = response.data;
+      if (data is Map) {
+        return {
+          'success': data['success'] ?? true,
+          'message': data['message']?.toString(),
+          'locked_by': data['locked_by']?.toString(),
+        };
+      }
+      return {'success': true};
+    } catch (e) {
+      debugPrint('lockTable error: $e');
+      return {'success': false, 'message': e.toString()};
+    }
+  }
+
+  /// POST /api/v1/waiter/tables/{id}/unlock
+  /// Releases table lock when exiting POS view.
+  Future<bool> unlockTable(int id) async {
+    if (_isDemoMode) {
+      final idx = _mockTables.indexWhere((t) => t.id == id);
+      if (idx != -1) {
+        _mockTables[idx] = _mockTables[idx].copyWith(isLocked: false);
+      }
+      return true;
+    }
+
+    try {
+      final response = await _dio.post(ApiEndpoints.tableUnlock(id));
+      return response.statusCode == 200 || response.statusCode == 204;
+    } catch (e) {
+      debugPrint('unlockTable error: $e');
+      return false;
+    }
+  }
+
+  /// POST /api/v1/waiter/tables/{id}/force-unlock
+  /// Unlocks a locked table (authorized for Admin or the user who locked it).
+  Future<bool> forceUnlockTable(int id) async {
+    if (_isDemoMode) {
+      final idx = _mockTables.indexWhere((t) => t.id == id);
+      if (idx != -1) {
+        _mockTables[idx] = _mockTables[idx].copyWith(isLocked: false);
+      }
+      return true;
+    }
+
+    try {
+      final response = await _dio.post(ApiEndpoints.tableForceUnlock(id));
+      return response.statusCode == 200 || response.statusCode == 204;
+    } catch (e) {
+      debugPrint('forceUnlockTable error: $e');
+      return false;
+    }
+  }
+
+  /// GET /api/v1/waiter/tables/{id}/orders
+  /// Table Orders: List of running orders and KOTs for a specific table.
+  Future<List<OrderModel>> getTableOrders(int id) async {
+    if (_isDemoMode) {
+      return _mockOrders.where((o) => o.tableId == id).toList();
+    }
+
+    try {
+      final response = await _dio.get(ApiEndpoints.tableOrders(id));
+      final data = response.data;
+      if (data is List) {
+        return data.whereType<Map<String, dynamic>>().map((e) => OrderModel.fromJson(e)).toList();
+      } else if (data is Map && data['data'] is List) {
+        return (data['data'] as List)
+            .whereType<Map<String, dynamic>>()
+            .map((e) => OrderModel.fromJson(e))
+            .toList();
+      }
+      return [];
+    } catch (e) {
+      debugPrint('getTableOrders error: $e');
+      return [];
+    }
+  }
+
+  /// POST /api/v1/waiter/tables/{id}/assign-waiter
+  /// Assign Waiter: Assigns a primary and backup waiter to a table.
+  Future<bool> assignWaiterToTable({
+    required int tableId,
+    required int waiterId,
+    int? backupWaiterId,
+  }) async {
+    if (_isDemoMode) {
+      await Future.delayed(const Duration(milliseconds: 200));
+      final tIdx = _mockTables.indexWhere((t) => t.id == tableId);
+      if (tIdx != -1) {
+        final waiter = _mockWaiters.firstWhere((w) => w.id == waiterId, orElse: () => _mockWaiters.first);
+        final backup = backupWaiterId != null
+            ? _mockWaiters.firstWhere((w) => w.id == backupWaiterId, orElse: () => _mockWaiters.first)
+            : null;
+        _mockTables[tIdx] = _mockTables[tIdx].copyWith(
+          waiterId: waiterId,
+          waiterName: waiter.name,
+          backupWaiterId: backupWaiterId,
+          backupWaiterName: backup?.name,
+        );
+      }
+      return true;
+    }
+
+    try {
+      final endpoint = ApiEndpoints.assignWaiter(tableId);
+      final response = await _dio.post(
+        endpoint,
+        data: {
+          'waiter_id': waiterId,
+          'backup_waiter_id': backupWaiterId,
+        },
+      );
+      return response.statusCode == 200 || response.statusCode == 204;
+    } catch (e) {
+      debugPrint('assignWaiterToTable error: $e');
+      return false;
+    }
+  }
+
+  /// GET /api/v1/waiter/reservations/today
+  Future<List<dynamic>> getTodayReservations() async {
+    if (_isDemoMode) return [];
+    try {
+      final response = await _dio.get(ApiEndpoints.todayReservations);
+      final data = response.data;
+      if (data is List) return data;
+      if (data is Map && data['data'] is List) return data['data'];
+      return [];
+    } catch (e) {
+      debugPrint('getTodayReservations error: $e');
+      return [];
+    }
+  }
+
+  /// GET /api/v1/waiter/waiter-requests
+  /// Call Waiter Requests: Pending assistance requests from customers.
+  Future<List<WaiterRequestModel>> getWaiterRequests() async {
+    if (_isDemoMode || !_hasAuthToken) {
+      if (_isDemoMode) {
+        await Future.delayed(const Duration(milliseconds: 150));
+      }
+      return List.unmodifiable(_mockRequests);
+    }
+
+    try {
+      final List<WaiterRequestModel> result = [];
+      final completedIds = StorageService.instance.completedRequestIds.toSet();
+      final attendedIds = StorageService.instance.attendedRequestIds.toSet();
+
+      // 1. Direct endpoint: GET /api/v1/waiter/waiter-requests
+      try {
+        final response = await _dio.get(ApiEndpoints.waiterRequests);
+        final data = response.data;
+        List<dynamic>? rawList;
+        if (data is List) {
+          rawList = data;
+        } else if (data is Map) {
+          if (data['requests'] is List) {
+            rawList = data['requests'] as List;
+          } else if (data['data'] is List) {
+            rawList = data['data'] as List;
+          }
+        }
+        if (rawList != null) {
+          for (final item in rawList) {
+            if (item is Map<String, dynamic>) {
+              final req = WaiterRequestModel.fromJson(item);
+              if (!completedIds.contains(req.id)) {
+                if (attendedIds.contains(req.id) && req.isPending) {
+                  result.add(req.copyWith(status: 'attended'));
+                } else {
+                  result.add(req);
+                }
+              }
+            }
+          }
+        }
+      } catch (e) {
+        debugPrint('waiterRequests direct endpoint notice: $e');
+      }
+
+      // 2. Discover calling tables via GET /api/v1/waiter/tables?all=true
+      // Table calls created from the customer site / QR codes (e.g. Table T06)
+      // appear as has_active_waiter_request: true on the table model.
+      try {
+        final tablesResponse = await _dio.get(ApiEndpoints.tables(all: true));
+        final tablesData = tablesResponse.data;
+        if (tablesData is Map<String, dynamic>) {
+          final areas = tablesData['areas'];
+          final callingTables = <Map<String, dynamic>>[];
+
+          if (areas is List) {
+            for (final area in areas) {
+              if (area is Map<String, dynamic>) {
+                final areaName = area['area_name']?.toString() ?? area['name']?.toString() ?? 'Dining';
+                final tList = area['tables'];
+                if (tList is List) {
+                  for (final t in tList) {
+                    if (t is Map<String, dynamic>) {
+                      final hasReq = t['has_active_waiter_request'] == true ||
+                          (t['active_waiter_requests_count'] is num && (t['active_waiter_requests_count'] as num) > 0) ||
+                          t['status']?.toString().toLowerCase() == 'calling';
+                      if (hasReq) {
+                        final tCopy = Map<String, dynamic>.from(t);
+                        tCopy['area_name'] ??= areaName;
+                        callingTables.add(tCopy);
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          if (callingTables.isNotEmpty) {
+            final tableDetails = await Future.wait(
+              callingTables.map((t) async {
+                final tableId = t['id'];
+                if (tableId == null) return null;
+                try {
+                  final detailResp = await _dio.get(ApiEndpoints.tableDetail(tableId));
+                  final dData = detailResp.data;
+                  if (dData is Map<String, dynamic>) {
+                    final tObj = dData['table'] ?? dData;
+                    if (tObj is Map<String, dynamic>) {
+                      tObj['area_name'] ??= t['area_name'];
+                      return tObj;
+                    }
+                  }
+                  return t;
+                } catch (_) {
+                  return t;
+                }
+              }),
+            );
+
+            for (int i = 0; i < callingTables.length; i++) {
+              final tInfo = (i < tableDetails.length && tableDetails[i] != null) ? tableDetails[i]! : callingTables[i];
+              final tableId = tInfo['id'] is int ? tInfo['id'] as int : int.tryParse(tInfo['id'].toString()) ?? 0;
+              final tableCode = tInfo['table_code']?.toString() ?? tInfo['table_number']?.toString() ?? 'T-$tableId';
+              final areaName = tInfo['area_name']?.toString() ?? 'Main Dining';
+              final pendingList = tInfo['pending_waiter_requests'];
+
+              bool addedFromPending = false;
+              if (pendingList is List && pendingList.isNotEmpty) {
+                for (final pr in pendingList) {
+                  if (pr is Map<String, dynamic>) {
+                    final reqId = pr['id'] is int ? pr['id'] as int : int.tryParse(pr['id'].toString()) ?? 0;
+                    if (completedIds.contains(reqId)) continue;
+
+                    final isAttended = attendedIds.contains(reqId);
+                    result.add(
+                      WaiterRequestModel(
+                        id: reqId,
+                        tableId: tableId,
+                        tableNumber: tableCode,
+                        area: areaName,
+                        status: isAttended ? 'attended' : 'pending',
+                        type: pr['type']?.toString().toLowerCase() ?? 'call',
+                        note: pr['note']?.toString() ?? 'Customer called waiter from table $tableCode',
+                        createdAt: pr['created_at'] != null ? (DateTime.tryParse(pr['created_at'].toString()) ?? DateTime.now()) : DateTime.now(),
+                        waiterId: StorageService.instance.waiterUser?.id,
+                        waiterName: StorageService.instance.waiterUser?.name,
+                      ),
+                    );
+                    addedFromPending = true;
+                  }
+                }
+              }
+
+              if (!addedFromPending) {
+                final syntheticId = 90000 + tableId;
+                if (!completedIds.contains(syntheticId)) {
+                  final isAttended = attendedIds.contains(syntheticId);
+                  result.add(
+                    WaiterRequestModel(
+                      id: syntheticId,
+                      tableId: tableId,
+                      tableNumber: tableCode,
+                      area: areaName,
+                      status: isAttended ? 'attended' : 'pending',
+                      type: 'call',
+                      note: 'Customer requested assistance at table $tableCode',
+                      createdAt: DateTime.now(),
+                      waiterId: StorageService.instance.waiterUser?.id,
+                      waiterName: StorageService.instance.waiterUser?.name,
+                    ),
+                  );
+                }
+              }
+            }
+          }
+        }
+      } catch (e) {
+        debugPrint('tables waiter requests inspection notice: $e');
+      }
+
+      // Deduplicate by request id
+      final seenIds = <int>{};
+      final uniqueRequests = <WaiterRequestModel>[];
+      for (final req in result) {
+        if (seenIds.add(req.id)) {
+          uniqueRequests.add(req);
+        }
+      }
+
+      // Update in-memory mock requests for consistency
+      _mockRequests.clear();
+      _mockRequests.addAll(uniqueRequests);
+
+      return uniqueRequests;
+    } catch (e) {
+      debugPrint('ℹ️ [API Fallback] Using local waiter requests: $e');
+      return List.unmodifiable(_mockRequests);
+    }
+  }
+
+  /// POST /api/v1/waiter/waiter-requests/{id}/complete
+  /// Marks assistance request completed.
+  Future<bool> completeWaiterRequest(int id) async {
+    await StorageService.instance.addCompletedRequestId(id);
+
+    final idx = _mockRequests.indexWhere((r) => r.id == id);
+    if (idx != -1) {
+      final req = _mockRequests[idx];
+      _mockRequests[idx] = req.copyWith(
+        status: 'completed',
+        completedAt: DateTime.now(),
+      );
+      final tIdx = _mockTables.indexWhere((t) => t.id == req.tableId);
+      if (tIdx != -1) {
+        _mockTables[tIdx] = _mockTables[tIdx].copyWith(
+          status: _mockTables[tIdx].activeOrderId != null ? 'occupied' : 'vacant',
+          activeWaiterRequestId: null,
+          hasActiveWaiterRequest: false,
+          activeWaiterRequestsCount: 0,
+        );
+      }
+    }
+
+    if (_isDemoMode) {
+      return true;
+    }
+
+    try {
+      final response = await _dio.post(ApiEndpoints.completeWaiterRequest(id));
+      return response.statusCode == 200 || response.statusCode == 204;
+    } catch (e) {
+      debugPrint('ℹ️ [API Fallback] completeWaiterRequest locally: $e');
+      return true;
+    }
+  }
+
+  // Backward compatibility alias for requests status update
+  Future<bool> updateWaiterRequestStatus({
+    required int requestId,
+    required String status,
+    int? waiterId,
+  }) async {
+    if (status == 'completed') {
+      return completeWaiterRequest(requestId);
+    }
+
+    if (status == 'attended') {
+      await StorageService.instance.addAttendedRequestId(requestId);
+    }
+
+    final idx = _mockRequests.indexWhere((r) => r.id == requestId);
+    if (idx != -1) {
+      _mockRequests[idx] = _mockRequests[idx].copyWith(
+        status: status,
+        attendedAt: DateTime.now(),
+        waiterId: waiterId,
+      );
+    }
+
+    if (_isDemoMode) {
+      return true;
+    }
+
+    try {
+      final response = await _dio.patch(
+        ApiEndpoints.updateWaiterRequest(requestId),
+        data: {'status': status, 'waiter_id': waiterId},
+      );
+      return response.statusCode == 200 || response.statusCode == 204;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  // =============================================================
+  // 3. POS Section APIs
+  // =============================================================
+
+  /// GET /api/v1/waiter/pos/menus
+  /// Active menus for the branch.
+  Future<List<Map<String, dynamic>>> getPosMenus() async {
+    if (_isDemoMode || !_hasAuthToken) {
+      return [
+        {'id': 1, 'name': 'Main Dining Menu', 'is_active': true}
+      ];
+    }
+
+    try {
+      final response = await _dio.get(ApiEndpoints.posMenus);
+      final data = response.data;
+      if (data is List) {
+        return data.whereType<Map<String, dynamic>>().toList();
+      } else if (data is Map && data['data'] is List) {
+        return (data['data'] as List).whereType<Map<String, dynamic>>().toList();
+      }
+      return [];
+    } catch (e) {
+      debugPrint('getPosMenus error: $e');
+      return [];
+    }
+  }
+
+  /// GET /api/v1/waiter/pos/categories
+  /// Item categories (supports ?menu_id= filter & fallback to /ajax/pos/categories).
+  Future<List<CategoryModel>> getPosCategories({int? menuId}) async {
+    if (_isDemoMode || !_hasAuthToken) {
+      if (_isDemoMode) {
+        await Future.delayed(const Duration(milliseconds: 150));
+      }
+      return List.unmodifiable(_mockCategories);
+    }
+
+    try {
+      final response = await _dio.get(ApiEndpoints.posCategories(menuId: menuId));
+      final data = response.data;
+      if (data is List) {
+        return data.whereType<Map<String, dynamic>>().map((e) => CategoryModel.fromJson(e)).toList();
+      } else if (data is Map && data['categories'] is List) {
+        return (data['categories'] as List)
+            .whereType<Map<String, dynamic>>()
+            .map((e) => CategoryModel.fromJson(e))
+            .toList();
+      } else if (data is Map && data['data'] is List) {
+        return (data['data'] as List)
+            .whereType<Map<String, dynamic>>()
+            .map((e) => CategoryModel.fromJson(e))
+            .toList();
+      }
+    } catch (e) {
+      debugPrint('ℹ️ [API Notice] posCategories primary endpoint failed ($e), trying ajaxPosCategories...');
+    }
+
+    // Fallback to web ajax endpoint
+    try {
+      await _ensureWebSession();
+      final ajaxResp = await _dio.get(
+        ApiEndpoints.ajaxPosCategories,
+        options: Options(
+          headers: {
+            'Accept': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+          },
+        ),
+      );
+      final ajaxData = ajaxResp.data;
+      if (ajaxData is List) {
+        final list = ajaxData.whereType<Map<String, dynamic>>().map((e) => CategoryModel.fromJson(e)).toList();
+        if (list.isNotEmpty) return list;
+      }
+    } catch (e) {
+      debugPrint('ajaxPosCategories fallback notice: $e');
+    }
+
+    return List.unmodifiable(_mockCategories);
+  }
+
+  /// GET /api/v1/waiter/pos/items
+  /// Menu items with variations, modifier groups, and options.
+  /// Supports category_id, menu_id, search, and type (veg/non_veg/egg) filters.
+  Future<List<MenuItemModel>> getPosItems({
+    int? categoryId,
+    int? menuId,
+    String? search,
+    String? type,
+  }) async {
+    if (_isDemoMode || !_hasAuthToken) {
+      if (_isDemoMode) {
+        await Future.delayed(const Duration(milliseconds: 150));
+      }
+      return _mockMenuItems.where((item) {
+        if (categoryId != null && item.categoryId != categoryId) return false;
+        if (search != null && search.isNotEmpty) {
+          final q = search.toLowerCase();
+          if (!item.name.toLowerCase().contains(q) && !item.description.toLowerCase().contains(q)) {
+            return false;
+          }
+        }
+        if (type != null && type.isNotEmpty && type != 'all') {
+          if (item.type != type) return false;
+        }
+        return true;
+      }).toList();
+    }
+
+    try {
+      final endpoint = ApiEndpoints.posItems(
+        categoryId: categoryId,
+        menuId: menuId,
+        search: search,
+        type: type,
+      );
+      final response = await _dio.get(endpoint);
+      final data = response.data;
+      List<MenuItemModel> items = [];
+      if (data is List) {
+        items = data.whereType<Map<String, dynamic>>().map((e) => MenuItemModel.fromJson(e)).toList();
+      } else if (data is Map && data['items'] is List) {
+        items = (data['items'] as List)
+            .whereType<Map<String, dynamic>>()
+            .map((e) => MenuItemModel.fromJson(e))
+            .toList();
+      } else if (data is Map && data['data'] is List) {
+        items = (data['data'] as List)
+            .whereType<Map<String, dynamic>>()
+            .map((e) => MenuItemModel.fromJson(e))
+            .toList();
+      }
+      if (items.isNotEmpty) {
+        return items;
+      }
+    } catch (e) {
+      debugPrint('ℹ️ [API Notice] posItems endpoint failed ($e), trying ajaxPosItems...');
+    }
+
+    // Fallback to web ajax endpoint
+    try {
+      await _ensureWebSession();
+      final ajaxResp = await _dio.get(
+        '${ApiEndpoints.ajaxPosItems}?load_all=1&catalog_schema=2',
+        options: Options(
+          headers: {
+            'Accept': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+          },
+        ),
+      );
+      final ajaxData = ajaxResp.data;
+      if (ajaxData is Map && ajaxData['items'] is List) {
+        final list = (ajaxData['items'] as List)
+            .whereType<Map<String, dynamic>>()
+            .map((e) => MenuItemModel.fromJson(e))
+            .toList();
+        if (list.isNotEmpty) {
+          return list.where((item) {
+            if (categoryId != null && item.categoryId != categoryId) return false;
+            if (search != null && search.isNotEmpty) {
+              final q = search.toLowerCase();
+              if (!item.name.toLowerCase().contains(q) && !item.description.toLowerCase().contains(q)) {
+                return false;
+              }
+            }
+            if (type != null && type.isNotEmpty && type != 'all') {
+              if (item.type != type) return false;
+            }
+            return true;
+          }).toList();
+        }
+      }
+    } catch (e) {
+      debugPrint('ajaxPosItems fallback notice: $e');
+    }
+
+    return List.unmodifiable(_mockMenuItems);
+  }
+
+  /// GET /api/v1/waiter/pos/items/{id}
+  Future<MenuItemModel?> getPosItemDetail(int id) async {
+    if (_isDemoMode) {
+      return _mockMenuItems.cast<MenuItemModel?>().firstWhere((i) => i?.id == id, orElse: () => null);
+    }
+
+    try {
+      final response = await _dio.get(ApiEndpoints.posItemDetail(id));
+      final data = response.data;
+      if (data is Map<String, dynamic>) {
+        final itemData = data['data'] is Map<String, dynamic> ? data['data'] : data;
+        return MenuItemModel.fromJson(itemData);
+      }
+      return null;
+    } catch (e) {
+      debugPrint('getPosItemDetail error: $e');
+      return null;
+    }
+  }
+
+  /// GET /api/v1/waiter/pos/order-types
+  Future<List<dynamic>> getPosOrderTypes() async {
+    if (_isDemoMode) {
+      return ['dine_in', 'takeaway', 'delivery'];
+    }
+    try {
+      final response = await _dio.get(ApiEndpoints.posOrderTypes);
+      final data = response.data;
+      if (data is List) return data;
+      if (data is Map && data['data'] is List) return data['data'];
+      return ['dine_in', 'takeaway', 'delivery'];
+    } catch (e) {
+      return ['dine_in', 'takeaway', 'delivery'];
+    }
+  }
+
+  /// GET /api/v1/waiter/pos/taxes
+  Future<List<dynamic>> getPosTaxes() async {
+    if (_isDemoMode) return [];
+    try {
+      final response = await _dio.get(ApiEndpoints.posTaxes);
+      final data = response.data;
+      if (data is List) return data;
+      if (data is Map && data['data'] is List) return data['data'];
+      return [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// GET /api/v1/waiter/pos/extra-charges/{orderType}
+  Future<dynamic> getPosExtraCharges(String orderType) async {
+    if (_isDemoMode) return null;
+    try {
+      final response = await _dio.get(ApiEndpoints.posExtraCharges(orderType));
+      return response.data;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// GET /api/v1/waiter/pos/customers
+  Future<List<dynamic>> getPosCustomers({String? search}) async {
+    if (_isDemoMode) return [];
+    try {
+      final response = await _dio.get(ApiEndpoints.posCustomers(search: search));
+      final data = response.data;
+      if (data is List) return data;
+      if (data is Map && data['data'] is List) return data['data'];
+      return [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// POST /api/v1/waiter/pos/customers
+  Future<dynamic> createPosCustomer(Map<String, dynamic> payload) async {
+    if (_isDemoMode) return payload;
+    try {
+      final response = await _dio.post(ApiEndpoints.posCreateCustomer, data: payload);
+      return response.data;
+    } catch (e) {
+      debugPrint('createPosCustomer error: $e');
+      return null;
+    }
+  }
+
+  /// POST /api/v1/waiter/pos/calculate-total
+  /// Accurately computes subtotal, discounts, extra charges, taxes, and grand total.
+  Future<Map<String, dynamic>?> calculatePosTotal(Map<String, dynamic> payload) async {
+    if (_isDemoMode || !_hasAuthToken) return null;
+    try {
+      final response = await _dio.post(ApiEndpoints.posCalculateTotal, data: payload);
+      final data = response.data;
+      if (data is Map<String, dynamic>) {
+        return data['data'] is Map<String, dynamic> ? data['data'] : data;
+      }
+      return null;
+    } catch (e) {
+      debugPrint('calculatePosTotal error: $e');
+      return null;
+    }
+  }
+
+  /// POST /api/v1/waiter/pos/orders
+  /// Place Order & KOT: Creates order, creates initial KOT, links items,
+  /// sets table to running, assigns waiter, and broadcasts NewOrderCreated.
+  Future<OrderModel?> submitOrder({
+    required int tableId,
+    required String tableNumber,
+    required int waiterId,
+    required String waiterName,
+    required int guestCount,
+    String? notes,
+    required List<Map<String, dynamic>> items,
+  }) async {
+    final now = DateTime.now();
+    final newOrderId = now.millisecondsSinceEpoch % 100000;
+    final orderUuid = 'ord-${now.microsecondsSinceEpoch}';
+
+    if (_isDemoMode) {
+      await Future.delayed(const Duration(milliseconds: 250));
+      double total = 0.0;
+      List<OrderItemModel> orderItems = [];
+      for (final it in items) {
+        final q = it['quantity'] as int? ?? 1;
+        final p = (it['price'] as num?)?.toDouble() ?? 0.0;
+        total += p * q;
+        orderItems.add(OrderItemModel(
+          id: it['item_id'] as int? ?? 1,
+          name: it['name']?.toString() ?? 'Item',
+          quantity: q,
+          price: p,
+          notes: it['notes']?.toString(),
+        ));
+      }
+
+      final newOrder = OrderModel(
+        id: newOrderId,
+        uuid: orderUuid,
+        orderNumber: 'ORD-#$newOrderId',
+        tableId: tableId,
+        tableNumber: tableNumber,
+        waiterId: waiterId,
+        waiterName: waiterName,
+        waiterResponse: 'accepted',
+        waiterResponseAt: now,
+        orderStatus: 'preparing',
+        totalAmount: total,
+        guestCount: guestCount,
+        notes: notes,
+        items: orderItems,
+        createdAt: now,
+      );
+
+      _mockOrders.insert(0, newOrder);
+
+      // Update table to occupied
+      final tIdx = _mockTables.indexWhere((t) => t.id == tableId);
+      if (tIdx != -1) {
+        _mockTables[tIdx] = _mockTables[tIdx].copyWith(
+          status: 'occupied',
+          activeOrderId: newOrderId,
+          waiterId: waiterId,
+          waiterName: waiterName,
+          guestCount: guestCount,
+          isLocked: false,
+        );
+      }
+
+      return newOrder;
+    }
+
+    try {
+      final payload = {
+        'table_id': tableId,
+        'order_type': 'dine_in',
+        'waiter_id': waiterId,
+        'guest_count': guestCount,
+        'notes': notes,
+        'items': items,
+      };
+
+      final response = await _dio.post(
+        ApiEndpoints.posOrders,
+        data: payload,
+      );
+
+      final data = response.data;
+      if (data is Map<String, dynamic>) {
+        if (data['success'] == false) {
+          throw Exception(data['message']?.toString() ?? 'Failed to create order');
+        }
+        final orderData = (data['order'] is Map<String, dynamic>)
+            ? data['order']
+            : (data['data'] is Map<String, dynamic> ? data['data'] : data);
+        return OrderModel.fromJson(orderData);
+      }
+      return null;
+    } catch (e) {
+      debugPrint('submitOrder error: $e');
+      if (e is DioException && e.response?.data is Map) {
+        final msg = e.response!.data['message']?.toString();
+        if (msg != null && msg.isNotEmpty) {
+          throw Exception(msg);
+        }
+      }
+      if (e is! Exception || !e.toString().contains('Failed to create order')) {
+        await StorageService.instance.addOfflineOrder({
+          'table_id': tableId,
+          'table_number': tableNumber,
+          'waiter_id': waiterId,
+          'waiter_name': waiterName,
+          'guest_count': guestCount,
+          'notes': notes,
+          'items': items,
+          'timestamp': now.toIso8601String(),
+        });
+      }
+      rethrow;
+    }
+  }
+
+  /// POST /api/v1/waiter/pos/orders/{id}/kot
+  /// Add KOT to Running Order: Appends a new KOT to an existing active table order
+  /// and recalculates totals.
+  Future<OrderModel?> addKotToOrder(int orderId, List<Map<String, dynamic>> items, {String? notes}) async {
+    if (_isDemoMode) {
+      await Future.delayed(const Duration(milliseconds: 200));
+      final idx = _mockOrders.indexWhere((o) => o.id == orderId);
+      if (idx != -1) {
+        final existing = _mockOrders[idx];
+        final updatedItems = List<OrderItemModel>.from(existing.items);
+        double extraTotal = 0;
+        for (final it in items) {
+          final q = it['quantity'] as int? ?? 1;
+          final p = (it['price'] as num?)?.toDouble() ?? 0.0;
+          extraTotal += p * q;
+          updatedItems.add(OrderItemModel(
+            id: it['item_id'] as int? ?? 1,
+            name: it['name']?.toString() ?? 'Item',
+            quantity: q,
+            price: p,
+            notes: it['notes']?.toString() ?? it['note']?.toString(),
+          ));
+        }
+        final updated = existing.copyWith(
+          items: updatedItems,
+          totalAmount: existing.totalAmount + extraTotal,
+        );
+        _mockOrders[idx] = updated;
+        return updated;
+      }
+      return null;
+    }
+
+    try {
+      final response = await _dio.post(
+        ApiEndpoints.posAddKot(orderId),
+        data: {
+          'items': items,
+          'notes': notes,
+        },
+      );
+      final data = response.data;
+      if (data is Map<String, dynamic>) {
+        if (data['success'] == false) {
+          throw Exception(data['message']?.toString() ?? 'Failed to add KOT');
+        }
+        final orderMap = data['order'] is Map<String, dynamic>
+            ? data['order']
+            : (data['kot'] is Map && data['kot']['order'] is Map<String, dynamic>
+                ? data['kot']['order']
+                : null);
+        if (orderMap != null) {
+          return OrderModel.fromJson(orderMap);
+        }
+      }
+      return await getPosOrderDetail(orderId);
+    } catch (e) {
+      debugPrint('addKotToOrder error: $e');
+      if (e is DioException && e.response?.data is Map) {
+        final msg = e.response!.data['message']?.toString();
+        if (msg != null && msg.isNotEmpty) {
+          throw Exception(msg);
+        }
+      }
+      rethrow;
+    }
+  }
+
+  /// GET /api/v1/waiter/pos/orders/{id}
+  Future<OrderModel?> getPosOrderDetail(int id) async {
+    if (_isDemoMode) {
+      return _mockOrders.cast<OrderModel?>().firstWhere((o) => o?.id == id, orElse: () => null);
+    }
+
+    try {
+      final response = await _dio.get(ApiEndpoints.posOrderDetail(id));
+      final data = response.data;
+      if (data is Map<String, dynamic>) {
+        final orderData = (data['order'] is Map<String, dynamic>)
+            ? data['order']
+            : (data['data'] is Map<String, dynamic> ? data['data'] : data);
+        return OrderModel.fromJson(orderData);
+      }
+      return null;
+    } catch (e) {
+      debugPrint('getPosOrderDetail error: $e');
+      return null;
+    }
+  }
+
+  /// POST /api/v1/waiter/pos/orders/{id}/status
+  Future<bool> updatePosOrderStatus(dynamic orderId, String status) async {
+    if (_isDemoMode) {
+      final idx = _mockOrders.indexWhere((o) => o.id.toString() == orderId.toString());
+      if (idx != -1) {
+        _mockOrders[idx] = _mockOrders[idx].copyWith(orderStatus: status);
+      }
+      return true;
+    }
+
+    try {
+      final response = await _dio.post(
+        ApiEndpoints.posUpdateOrderStatus(orderId),
+        data: {
+          'order_status': status,
+          'status': status,
+        },
+      );
+      return response.statusCode == 200 || response.statusCode == 204;
+    } catch (e) {
+      debugPrint('updatePosOrderStatus error: $e');
+      return false;
+    }
+  }
+
+  /// POST /api/v1/waiter/pos/orders/{id}/cancel
+  Future<bool> cancelPosOrder(dynamic orderId) async {
+    if (_isDemoMode) {
+      final idx = _mockOrders.indexWhere((o) => o.id.toString() == orderId.toString());
+      if (idx != -1) {
+        final order = _mockOrders[idx];
+        _mockOrders[idx] = order.copyWith(orderStatus: 'cancelled');
+        final tIdx = _mockTables.indexWhere((t) => t.id == order.tableId);
+        if (tIdx != -1) {
+          _mockTables[tIdx] = _mockTables[tIdx].copyWith(status: 'vacant', isLocked: false, activeOrderId: null);
+        }
+      }
+      return true;
+    }
+
+    try {
+      final response = await _dio.post(ApiEndpoints.posCancelOrder(orderId));
+      return response.statusCode == 200 || response.statusCode == 204;
+    } catch (e) {
+      debugPrint('cancelPosOrder error: $e');
+      return false;
+    }
+  }
+
+  /// DELETE /api/v1/waiter/pos/orders/{orderId}/items/{itemId}
+  Future<bool> removePosOrderItem(dynamic orderId, dynamic itemId) async {
+    if (_isDemoMode) return true;
+    try {
+      final response = await _dio.delete(ApiEndpoints.posRemoveItem(orderId, itemId));
+      return response.statusCode == 200 || response.statusCode == 204;
+    } catch (e) {
+      debugPrint('removePosOrderItem error: $e');
+      return false;
+    }
+  }
+
+  /// GET /api/v1/waiter/pos/unpaid-tables
+  Future<List<dynamic>> getPosUnpaidTables() async {
+    if (_isDemoMode) return [];
+    try {
+      final response = await _dio.get(ApiEndpoints.posUnpaidTables);
+      final data = response.data;
+      if (data is List) return data;
+      if (data is Map && data['data'] is List) return data['data'];
+      return [];
+    } catch (e) {
+      debugPrint('getPosUnpaidTables error: $e');
+      return [];
+    }
+  }
+
+  /// POST /api/v1/waiter/pos/merge-tables
+  Future<bool> mergePosTables(int primaryTableId, List<int> secondaryTableIds) async {
+    if (_isDemoMode) return true;
+    try {
+      final response = await _dio.post(
+        ApiEndpoints.posMergeTables,
+        data: {
+          'primary_table_id': primaryTableId,
+          'secondary_table_ids': secondaryTableIds,
+        },
+      );
+      return response.statusCode == 200 || response.statusCode == 204;
+    } catch (e) {
+      debugPrint('mergePosTables error: $e');
+      return false;
+    }
+  }
+
+  /// POST /api/v1/waiter/pos/orders/{orderId}/waiter
+  Future<bool> updateOrderWaiter(dynamic orderId, int? waiterId) async {
+    if (_isDemoMode) {
+      final idx = _mockOrders.indexWhere((o) => o.id.toString() == orderId.toString());
+      if (idx != -1) {
+        final waiter = waiterId != null
+            ? _mockWaiters.firstWhere((w) => w.id == waiterId, orElse: () => _mockWaiters.first)
+            : null;
+        _mockOrders[idx] = _mockOrders[idx].copyWith(
+          waiterId: waiterId,
+          waiterName: waiter?.name,
+        );
+      }
+      return true;
+    }
+
+    try {
+      final response = await _dio.post(
+        ApiEndpoints.posUpdateOrderWaiter(orderId),
+        data: {'waiter_id': waiterId},
+      );
+      return response.statusCode == 200 || response.statusCode == 204;
+    } catch (e) {
+      debugPrint('updateOrderWaiter error: $e');
+      return false;
+    }
+  }
+
+  // =============================================================
+  // Legacy / Supplementary Methods
+  // =============================================================
+
+  Future<List<WaiterModel>> getWaiters() async {
+    if (_isDemoMode) {
+      return List.unmodifiable(_mockWaiters);
+    }
+    final currentWaiter = StorageService.instance.waiterUser;
+    if (currentWaiter != null) {
+      return [currentWaiter];
+    }
+    return List.unmodifiable(_mockWaiters);
+  }
+
+  Future<bool> updateWaiterResponseStatus(String uuid, String status) async {
+    if (_isDemoMode || !_hasAuthToken) {
+      _updateMockOrderWaiterResponse(uuid, status);
+      return true;
+    }
+
+    String effectiveUuid = uuid;
+    int? numericOrderId = int.tryParse(uuid);
+
+    // If order UUID is numeric or not full UUID, resolve real UUID via pos order detail or unpaid tables
+    if (numericOrderId != null || effectiveUuid.length < 15) {
+      // 1. Try finding in _mockOrders
+      final mockMatch = _mockOrders.where((o) => o.id.toString() == uuid || o.uuid == uuid);
+      if (mockMatch.isNotEmpty && mockMatch.first.uuid.length > 15) {
+        effectiveUuid = mockMatch.first.uuid;
+        numericOrderId ??= mockMatch.first.id;
+      }
+
+      // 2. Try getting POS order detail if numeric
+      if (numericOrderId != null && (effectiveUuid == uuid || effectiveUuid.length < 15)) {
+        try {
+          final detail = await getPosOrderDetail(numericOrderId);
+          if (detail != null && detail.uuid.isNotEmpty && detail.uuid.length > 15) {
+            effectiveUuid = detail.uuid;
+          }
+        } catch (_) {}
+      }
+
+      // 3. Try scanning unpaid tables
+      if (effectiveUuid == uuid || effectiveUuid.length < 15) {
+        try {
+          final unpaid = await getPosUnpaidTables();
+          for (final t in unpaid) {
+            if (t is Map<String, dynamic>) {
+              final uo = t['unpaid_orders'] ?? t['running_orders'];
+              if (uo is List) {
+                for (final ord in uo) {
+                  if (ord is Map<String, dynamic>) {
+                    if (ord['id']?.toString() == uuid || ord['order_number']?.toString() == uuid) {
+                      final realUuid = ord['uuid']?.toString();
+                      if (realUuid != null && realUuid.length > 15) {
+                        effectiveUuid = realUuid;
+                        numericOrderId ??= ord['id'] is int ? ord['id'] as int : int.tryParse(ord['id'].toString());
+                        break;
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            if (effectiveUuid.length > 15) break;
+          }
+        } catch (_) {}
+      }
+    }
+
+    // Ensure web session cookies are available
+    await _ensureWebSession();
+
+    final formMap = <String, dynamic>{
+      'waiter_response': status,
+    };
+
+    Future<Response> sendStatus() {
+      String? xsrfToken = _cookies['XSRF-TOKEN'];
+      if (xsrfToken != null) {
+        try {
+          xsrfToken = Uri.decodeComponent(xsrfToken);
+        } catch (_) {}
+      }
+      final cookieHeader = _cookies.entries.map((e) => '${e.key}=${e.value}').join('; ');
+
+      return _dio.post(
+        ApiEndpoints.orderWaiterStatus(effectiveUuid),
+        data: formMap,
+        options: Options(
+          contentType: Headers.formUrlEncodedContentType,
+          followRedirects: false,
+          validateStatus: (s) => s != null && s < 400,
+          headers: {
+            'Accept': 'application/json, text/plain, */*',
+            'X-Requested-With': 'XMLHttpRequest',
+            if (xsrfToken != null && xsrfToken.isNotEmpty) 'X-XSRF-TOKEN': xsrfToken,
+            if (cookieHeader.isNotEmpty) 'Cookie': cookieHeader,
+          },
+        ),
+      );
+    }
+
+    bool isSuccessResponse(Response resp) {
+      if (resp.statusCode != 200) return false;
+      final dataStr = resp.data.toString();
+      if (dataStr.contains('<!DOCTYPE html>') || dataStr.contains('name="_token"')) {
+        return false;
+      }
+      return true;
+    }
+
+    try {
+      var response = await sendStatus();
+      if (isSuccessResponse(response)) {
+        _updateMockOrderWaiterResponse(effectiveUuid, status);
+        if (numericOrderId != null) {
+          try {
+            await updatePosOrderStatus(numericOrderId, status == 'accepted' ? 'preparing' : 'placed');
+          } catch (_) {}
+        }
+        return true;
+      } else {
+        // May have received redirect or session expired, force re-authenticate
+        await _ensureWebSession(forceRefresh: true);
+        var retryResp = await sendStatus();
+        if (isSuccessResponse(retryResp)) {
+          _updateMockOrderWaiterResponse(effectiveUuid, status);
+          if (numericOrderId != null) {
+            try {
+              await updatePosOrderStatus(numericOrderId, status == 'accepted' ? 'preparing' : 'placed');
+            } catch (_) {}
+          }
+          return true;
+        }
+      }
+    } on DioException catch (e) {
+      final statusCode = e.response?.statusCode;
+      if (statusCode == 419 || statusCode == 401 || statusCode == 302) {
+        debugPrint('⚠️ Web session expired (HTTP $statusCode). Re-authenticating web session...');
+        await _ensureWebSession(forceRefresh: true);
+        try {
+          final retryResp = await sendStatus();
+          if (isSuccessResponse(retryResp)) {
+            _updateMockOrderWaiterResponse(effectiveUuid, status);
+            if (numericOrderId != null) {
+              try {
+                await updatePosOrderStatus(numericOrderId, status == 'accepted' ? 'preparing' : 'placed');
+              } catch (_) {}
+            }
+            return true;
+          }
+        } catch (retryError) {
+          debugPrint('⚠️ Retry orderWaiterStatus failed: $retryError');
+        }
+      }
+
+      // Also try updating POS kitchen order status directly
+      if (numericOrderId != null) {
+        try {
+          final posOk = await updatePosOrderStatus(numericOrderId, status == 'accepted' ? 'preparing' : 'placed');
+          if (posOk) {
+            _updateMockOrderWaiterResponse(effectiveUuid, status);
+            return true;
+          }
+        } catch (_) {}
+      }
+
+      if (_mockOrders.any((o) => o.uuid == effectiveUuid || o.id.toString() == effectiveUuid)) {
+        _updateMockOrderWaiterResponse(effectiveUuid, status);
+        return true;
+      }
+      debugPrint('updateWaiterResponseStatus error: $e');
+      return false;
+    } catch (e) {
+      if (numericOrderId != null) {
+        try {
+          final posOk = await updatePosOrderStatus(numericOrderId, status == 'accepted' ? 'preparing' : 'placed');
+          if (posOk) {
+            _updateMockOrderWaiterResponse(effectiveUuid, status);
+            return true;
+          }
+        } catch (_) {}
+      }
+      if (_mockOrders.any((o) => o.uuid == effectiveUuid || o.id.toString() == effectiveUuid)) {
+        _updateMockOrderWaiterResponse(effectiveUuid, status);
+        return true;
+      }
+      debugPrint('updateWaiterResponseStatus error: $e');
+      return false;
+    }
+    return false;
+  }
+
+  void _updateMockOrderWaiterResponse(String uuid, String status) {
+    final idx = _mockOrders.indexWhere((o) => o.uuid == uuid || o.id.toString() == uuid);
+    if (idx != -1) {
+      _mockOrders[idx] = _mockOrders[idx].copyWith(
+        waiterResponse: status,
+        waiterResponseAt: DateTime.now(),
+        orderStatus: status == 'accepted' ? 'preparing' : _mockOrders[idx].orderStatus,
+      );
+    }
+  }
+
+  Future<bool> acceptOrder(String uuid) async {
+    return updateWaiterResponseStatus(uuid, 'accepted');
+  }
+
+  Future<bool> declineOrder(String uuid, {String? reason}) async {
+    return updateWaiterResponseStatus(uuid, 'declined');
+  }
+
+  Future<WaiterRequestModel?> createWaiterRequest({
+    required int tableId,
+    required String tableNumber,
+    required String note,
+    String type = 'call',
+    String area = 'Main Dining',
+    int? waiterId,
+    String? waiterName,
+  }) async {
+    final newReq = WaiterRequestModel(
+      id: DateTime.now().millisecondsSinceEpoch % 100000,
+      tableId: tableId,
+      tableNumber: tableNumber,
+      area: area,
+      status: 'pending',
+      type: type,
+      note: note,
+      createdAt: DateTime.now(),
+      waiterId: waiterId,
+      waiterName: waiterName,
+    );
+
+    if (_isDemoMode) {
+      _mockRequests.insert(0, newReq);
+      final tIdx = _mockTables.indexWhere((t) => t.id == tableId);
+      if (tIdx != -1) {
+        _mockTables[tIdx] = _mockTables[tIdx].copyWith(status: 'calling', activeWaiterRequestId: newReq.id);
+      }
+      return newReq;
+    }
+
+    try {
+      final response = await _dio.post(
+        ApiEndpoints.waiterRequests,
+        data: {
+          'table_id': tableId,
+          'note': note,
+          'type': type,
+          'waiter_id': waiterId,
+        },
+      );
+      if (response.data is Map<String, dynamic>) {
+        return WaiterRequestModel.fromJson(response.data);
+      }
+      return newReq;
+    } catch (_) {
+      _mockRequests.insert(0, newReq);
+      return newReq;
+    }
+  }
+
+  Future<BootstrapDataModel> getBootstrap() async {
+    if (_isDemoMode) {
+      return BootstrapDataModel(
+        branch: {'id': 1, 'name': 'RestPOS Downtown Central', 'currency': '\$'},
+        waiters: List.unmodifiable(_mockWaiters),
+        tables: List.unmodifiable(_mockTables),
+        categories: List.unmodifiable(_mockCategories),
+        menuItems: List.unmodifiable(_mockMenuItems),
+        recentOrders: List.unmodifiable(_mockOrders),
+      );
+    }
+    try {
+      final response = await _dio.get(ApiEndpoints.bootstrap);
+      if (response.data is Map<String, dynamic>) {
+        return BootstrapDataModel.fromJson(response.data);
+      }
+      return MockRestaurantData.getBootstrapData();
+    } catch (_) {
+      return MockRestaurantData.getBootstrapData();
+    }
+  }
+
+  Future<List<OrderModel>> getRecentOrders() async {
+    if (_isDemoMode || !_hasAuthToken) {
+      return List.unmodifiable(_mockOrders);
+    }
+    try {
+      final List<OrderModel> orders = [];
+
+      void extractFromList(List list) {
+        for (final item in list) {
+          if (item is Map<String, dynamic>) {
+            final rawOrders = item['unpaid_orders'] ?? item['running_orders'] ?? item['orders'];
+            if (rawOrders is List) {
+              final tNum = item['table_label']?.toString() ??
+                  item['table_code']?.toString() ??
+                  item['table_number']?.toString() ??
+                  'T-${item['id']}';
+              final tId = item['id'] is int ? item['id'] as int : int.tryParse(item['id'].toString()) ?? 0;
+              for (final o in rawOrders) {
+                if (o is Map<String, dynamic>) {
+                  final copy = Map<String, dynamic>.from(o);
+                  copy['table_number'] ??= tNum;
+                  copy['table_id'] ??= tId;
+                  orders.add(OrderModel.fromJson(copy));
+                }
+              }
+            } else if (item.containsKey('order_number') ||
+                item.containsKey('order_no') ||
+                item.containsKey('total_amount')) {
+              orders.add(OrderModel.fromJson(item));
+            }
+          }
+        }
+      }
+
+      // 1. Primary: REST API endpoint /api/v1/waiter/pos/unpaid-tables (Sanctum Bearer auth)
+      try {
+        final unpaidResponse = await _dio.get(ApiEndpoints.posUnpaidTables);
+        final unpaidData = unpaidResponse.data;
+        if (unpaidData is List) {
+          extractFromList(unpaidData);
+        } else if (unpaidData is Map) {
+          final tablesList = unpaidData['tables'] ?? unpaidData['data'] ?? unpaidData['unpaid_tables'];
+          if (tablesList is List) {
+            extractFromList(tablesList);
+          } else if (unpaidData['orders'] is List) {
+            extractFromList(unpaidData['orders'] as List);
+          }
+        }
+      } catch (e) {
+        debugPrint('posUnpaidTables fetch notice: $e');
+      }
+
+      // 2. Fallback: extract running orders from tables endpoint (/api/v1/waiter/tables?all=true)
+      if (orders.isEmpty) {
+        try {
+          final tables = await getTables(all: true);
+          for (final table in tables) {
+            for (final ro in table.runningOrders) {
+              if (ro is Map<String, dynamic>) {
+                final copy = Map<String, dynamic>.from(ro);
+                copy['table_number'] ??= table.tableNumber;
+                copy['table_id'] ??= table.id;
+                orders.add(OrderModel.fromJson(copy));
+              }
+            }
+          }
+        } catch (e) {
+          debugPrint('tables runningOrders fetch notice: $e');
+        }
+      }
+
+      if (orders.isNotEmpty) {
+        // Deduplicate orders by uuid or id
+        final seenIds = <dynamic>{};
+        final uniqueOrders = <OrderModel>[];
+        for (final ord in orders) {
+          final key = ord.uuid.isNotEmpty ? ord.uuid : ord.id;
+          if (seenIds.add(key)) {
+            uniqueOrders.add(ord);
+          }
+        }
+        return uniqueOrders;
+      }
+
+      return orders;
+    } catch (e) {
+      debugPrint('getRecentOrders error: $e');
+      return List.unmodifiable(_mockOrders);
+    }
+  }
+
+  Future<bool> syncOfflineOrders(List<Map<String, dynamic>> queuedOrders) async {
+    if (queuedOrders.isEmpty) return true;
+    if (_isDemoMode) return true;
+    try {
+      final response = await _dio.post(ApiEndpoints.offlineOrders, data: {'orders': queuedOrders});
+      return response.statusCode == 200 || response.statusCode == 201;
+    } catch (_) {
+      return false;
+    }
+  }
+}

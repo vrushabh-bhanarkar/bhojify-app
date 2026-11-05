@@ -1,0 +1,274 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import '../../core/constants/app_colors.dart';
+import '../../core/services/storage_service.dart';
+import '../../models/order_model.dart';
+import '../../widgets/status_chip.dart';
+
+class OrderDetailsDialog extends StatelessWidget {
+  final OrderModel order;
+  final VoidCallback? onAccept;
+  final VoidCallback? onDecline;
+  final VoidCallback? onReassign;
+
+  const OrderDetailsDialog({
+    super.key,
+    required this.order,
+    this.onAccept,
+    this.onDecline,
+    this.onReassign,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final currencySymbol = StorageService.instance.currencySymbol;
+    final currencyFormat = NumberFormat.currency(symbol: currencySymbol, decimalDigits: 2);
+    final isDark = context.isDarkMode;
+
+    return Dialog(
+      backgroundColor: context.surfaceColor,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: context.cardBorderColor),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Header
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          order.orderNumber,
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color: context.textPrimaryColor,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          'Table ${order.tableNumber} • ${order.guestCount} Guests',
+                          style: TextStyle(fontSize: 13, color: context.textSecondaryColor),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, size: 20),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  StatusChip(status: order.orderStatus),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: context.cardColor,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: context.cardBorderColor),
+                    ),
+                    child: Text(
+                      'Waiter: ${order.waiterResponse.toUpperCase()}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: isDark ? AppColors.brandBase : AppColors.brandPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Divider(color: context.cardBorderColor),
+              const SizedBox(height: 12),
+
+              // Items
+              Text(
+                'Order Items',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: context.textPrimaryColor,
+                ),
+              ),
+              const SizedBox(height: 8),
+
+              ...order.items.map((item) {
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: AppColors.brandPrimary.withAlpha(isDark ? 40 : 20),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          '${item.quantity}x',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? AppColors.brandBase : AppColors.brandPrimary,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item.name,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: context.textPrimaryColor,
+                              ),
+                            ),
+                            if (item.notes != null && item.notes!.isNotEmpty)
+                              Text(
+                                'Note: ${item.notes}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.statusPending,
+                                  fontStyle: FontStyle.italic,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      Text(
+                        currencyFormat.format(item.subtotal),
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: context.textPrimaryColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+
+              const SizedBox(height: 14),
+              Divider(color: context.cardBorderColor),
+              const SizedBox(height: 12),
+
+              // Total
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Total Amount',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: context.textPrimaryColor),
+                  ),
+                  Text(
+                    currencyFormat.format(order.totalAmount),
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: isDark ? AppColors.brandBase : AppColors.brandPrimary,
+                    ),
+                  ),
+                ],
+              ),
+
+              if (order.notes != null && order.notes!.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: context.cardColor,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: context.cardBorderColor),
+                  ),
+                  child: Text(
+                    'Kitchen Notes: ${order.notes}',
+                    style: TextStyle(fontSize: 12, color: context.textSecondaryColor),
+                  ),
+                ),
+              ],
+
+              const SizedBox(height: 20),
+
+              // Actions
+              if (order.isPendingAcceptance) ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () {
+                          Navigator.pop(context);
+                          if (onDecline != null) onDecline!();
+                        },
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.statusDeclined,
+                          side: const BorderSide(color: AppColors.statusDeclined),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                        child: const Text('Decline', style: TextStyle(fontWeight: FontWeight.w600)),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: ElevatedButton(
+                        onPressed: () {
+                          Navigator.pop(context);
+                          if (onAccept != null) onAccept!();
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: isDark ? AppColors.statusCompleted : const Color(0xFF059669),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                        child: const Text('Accept Assignment', style: TextStyle(fontWeight: FontWeight.bold)),
+                      ),
+                    ),
+                  ],
+                ),
+              ] else ...[
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.pop(context);
+                      if (onReassign != null) onReassign!();
+                    },
+                    icon: Icon(order.waiterName != null ? Icons.swap_horiz : Icons.person_add_alt_1, size: 16),
+                    label: Text(order.waiterName != null ? 'Reassign Waiter' : 'Assign Waiter'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: isDark ? AppColors.brandBase : AppColors.brandPrimary,
+                      side: BorderSide(color: context.cardBorderColor),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
