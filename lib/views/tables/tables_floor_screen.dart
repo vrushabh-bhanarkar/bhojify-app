@@ -6,8 +6,12 @@ import '../../models/order_model.dart';
 import '../../core/services/storage_service.dart';
 import '../../providers/pos_menu_provider.dart';
 import '../../providers/tables_provider.dart';
+import '../../providers/waiter_requests_provider.dart';
+import '../../providers/live_operations_provider.dart';
 import '../../widgets/pulsing_badge.dart';
 import '../../widgets/status_chip.dart';
+import '../../widgets/confirm_kot_sheet.dart';
+import '../orders/bill_screen.dart';
 import 'assign_table_waiter_dialog.dart';
 
 class TablesFloorScreen extends StatelessWidget {
@@ -95,7 +99,11 @@ class TablesFloorScreen extends StatelessWidget {
         return FutureBuilder<List<OrderModel>>(
           future: provider.getTableOrders(table.id),
           builder: (context, snapshot) {
-            final orders = snapshot.data ?? [];
+            final allOrders = snapshot.data ?? [];
+            final myWaiterId = StorageService.instance.waiterUser?.id;
+            final orders = myWaiterId == null
+                ? allOrders
+                : allOrders.where((o) => o.waiterId == null || o.waiterId == myWaiterId).toList();
             final loading = snapshot.connectionState == ConnectionState.waiting;
 
             return DraggableScrollableSheet(
@@ -168,6 +176,292 @@ class TablesFloorScreen extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 16),
+
+                      // Active Waiter Call Alert if calling
+                      if (table.isCalling) ...[
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 16),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: AppColors.statusCalling.withAlpha(isDark ? 40 : 25),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: AppColors.statusCalling.withAlpha(160)),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(7),
+                                decoration: BoxDecoration(
+                                  color: AppColors.statusCalling.withAlpha(isDark ? 60 : 40),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(Icons.notifications_active, color: AppColors.statusCalling, size: 18),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Customer Calling (${table.activeWaiterRequestsCount})',
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.bold,
+                                        color: AppColors.statusCalling,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'Guest requested assistance at this table',
+                                      style: TextStyle(fontSize: 11, color: context.textSecondaryColor),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              ElevatedButton(
+                                onPressed: () async {
+                                  final reqProv = context.read<WaiterRequestsProvider>();
+                                  final tblProv = context.read<TablesProvider>();
+                                  if (table.activeWaiterRequestId != null) {
+                                    await reqProv.markAttended(table.activeWaiterRequestId!);
+                                  }
+                                  await tblProv.fetchTables();
+                                  if (context.mounted) {
+                                    Navigator.pop(ctx);
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text('✅ Table request marked as attended'),
+                                        backgroundColor: Color(0xFF059669),
+                                        duration: Duration(seconds: 2),
+                                      ),
+                                    );
+                                  }
+                                },
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppColors.statusCalling,
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                  minimumSize: const Size(0, 32),
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                ),
+                                child: const Text('Attend', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+
+                      // Food Ready to Serve Alert Banner in Sheet
+                      if (table.hasReadyFood) ...[
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 16),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0D9488).withAlpha(isDark ? 40 : 25),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: const Color(0xFF0D9488).withAlpha(160)),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(7),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF0D9488).withAlpha(isDark ? 60 : 40),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(Icons.room_service, color: Color(0xFF0D9488), size: 18),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Food Ready to Serve (${table.readyRoundsCount} round${table.readyRoundsCount > 1 ? 's' : ''})',
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.bold,
+                                        color: Color(0xFF0D9488),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'Prepared by kitchen • Deliver to guest table',
+                                      style: TextStyle(fontSize: 11, color: context.textSecondaryColor),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              ElevatedButton.icon(
+                                onPressed: () async {
+                                  final orderId = table.activeOrderId ?? table.id;
+                                  final ok = await context.read<TablesProvider>().markOrderServed(orderId);
+                                  if (context.mounted) {
+                                    try {
+                                      context.read<LiveOperationsProvider>().fetchSummary(isSilent: true);
+                                    } catch (_) {}
+                                    Navigator.pop(ctx);
+                                    if (ok) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Text('✅ Table ${table.tableCode} marked as served!'),
+                                          backgroundColor: const Color(0xFF059669),
+                                          duration: const Duration(seconds: 2),
+                                        ),
+                                      );
+                                    }
+                                  }
+                                },
+                                icon: const Icon(Icons.check_circle_outline, size: 14),
+                                label: const Text('Mark Served', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF0D9488),
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                  minimumSize: const Size(0, 32),
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+
+                      // New Guest Order Round Alert Banner in Sheet
+                      if (table.hasNewOrder) ...[
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 16),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF59E0B).withAlpha(isDark ? 40 : 25),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: const Color(0xFFF59E0B).withAlpha(160)),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(7),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF59E0B).withAlpha(isDark ? 60 : 40),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(Icons.flash_on, color: Color(0xFFF59E0B), size: 18),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'New Order Round (${table.pendingConfirmationsCount})',
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.bold,
+                                        color: Color(0xFFF59E0B),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'Requires waiter confirmation to send to kitchen',
+                                      style: TextStyle(fontSize: 11, color: context.textSecondaryColor),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              ElevatedButton(
+                                onPressed: () {
+                                  Navigator.pop(ctx);
+                                  showModalBottomSheet(
+                                    context: context,
+                                    isScrollControlled: true,
+                                    backgroundColor: Colors.transparent,
+                                    builder: (_) => ConfirmKotSheet(specificTableId: table.id),
+                                  );
+                                },
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFFF59E0B),
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                  minimumSize: const Size(0, 32),
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                ),
+                                child: const Text('Review', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+
+                      // Bill Requested Alert Banner in Sheet
+                      if (table.hasBillRequested) ...[
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 16),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFEAB308).withAlpha(isDark ? 40 : 25),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: const Color(0xFFEAB308).withAlpha(160)),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(7),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFEAB308).withAlpha(isDark ? 60 : 40),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(Icons.receipt_long, color: Color(0xFFEAB308), size: 18),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Bill Requested by Guest',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.bold,
+                                        color: Color(0xFFEAB308),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'Guest requested checkout settlement',
+                                      style: TextStyle(fontSize: 11, color: context.textSecondaryColor),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              ElevatedButton(
+                                onPressed: () {
+                                  Navigator.pop(ctx);
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(builder: (_) => BillScreen(orderId: table.activeOrderId ?? table.id)),
+                                  );
+                                },
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFFEAB308),
+                                  foregroundColor: Colors.black,
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                  minimumSize: const Size(0, 32),
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                ),
+                                child: const Text('Settle', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
 
                       // Quick Action Buttons
                       Row(
@@ -303,22 +597,86 @@ class TablesFloorScreen extends StatelessWidget {
                                       ),
                                     )),
                                 const SizedBox(height: 10),
-                                Align(
-                                  alignment: Alignment.centerRight,
-                                  child: ElevatedButton.icon(
-                                    onPressed: () {
-                                      Navigator.pop(ctx);
-                                      _startOrderForTable(context, table, specificOrderId: ord.id);
-                                    },
-                                    icon: const Icon(Icons.add, size: 14),
-                                    label: const Text('+KOT', style: TextStyle(fontSize: 12)),
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: const Color(0xFF2563EB),
-                                      foregroundColor: Colors.white,
-                                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  alignment: WrapAlignment.end,
+                                  children: [
+                                    if (ord.isWaitingConfirmation)
+                                      ElevatedButton.icon(
+                                        onPressed: () {
+                                          Navigator.pop(ctx);
+                                          showModalBottomSheet(
+                                            context: context,
+                                            isScrollControlled: true,
+                                            backgroundColor: Colors.transparent,
+                                            builder: (_) => ConfirmKotSheet(specificTableId: table.id),
+                                          );
+                                        },
+                                        icon: const Icon(Icons.flash_on, size: 14),
+                                        label: const Text('Review Round', style: TextStyle(fontSize: 12)),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: const Color(0xFFF59E0B),
+                                          foregroundColor: Colors.white,
+                                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                        ),
+                                      ),
+                                    if (ord.isReadyToServe)
+                                      ElevatedButton.icon(
+                                        onPressed: () async {
+                                          Navigator.pop(ctx);
+                                          final ok = await provider.markOrderServed(ord.id);
+                                          if (context.mounted && ok) {
+                                            ScaffoldMessenger.of(context).showSnackBar(
+                                              SnackBar(
+                                                content: Text('✅ Order #${ord.orderNumber} marked as served!'),
+                                                backgroundColor: const Color(0xFF059669),
+                                              ),
+                                            );
+                                          }
+                                        },
+                                        icon: const Icon(Icons.check_circle_outline, size: 14),
+                                        label: const Text('Mark Served', style: TextStyle(fontSize: 12)),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: const Color(0xFF0D9488),
+                                          foregroundColor: Colors.white,
+                                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                        ),
+                                      ),
+                                    OutlinedButton.icon(
+                                      onPressed: () {
+                                        Navigator.pop(ctx);
+                                        Navigator.push(
+                                          context,
+                                          MaterialPageRoute(builder: (_) => BillScreen(orderId: ord.id)),
+                                        );
+                                      },
+                                      icon: const Icon(Icons.receipt_long, size: 14),
+                                      label: const Text('Settle Bill', style: TextStyle(fontSize: 12)),
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: isDark ? AppColors.brandBase : AppColors.brandPrimary,
+                                        side: BorderSide(color: context.cardBorderColor),
+                                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                      ),
                                     ),
-                                  ),
+                                    ElevatedButton.icon(
+                                      onPressed: () {
+                                        Navigator.pop(ctx);
+                                        _startOrderForTable(context, table, specificOrderId: ord.id);
+                                      },
+                                      icon: const Icon(Icons.add, size: 14),
+                                      label: const Text('+KOT', style: TextStyle(fontSize: 12)),
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: const Color(0xFF2563EB),
+                                        foregroundColor: Colors.white,
+                                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ],
                             ),
@@ -839,297 +1197,547 @@ class TablesFloorScreen extends StatelessWidget {
     );
   }
 
+  static Color _getTableAccentColor(DiningTableModel table) {
+    if (table.isCalling) return AppColors.statusCalling;
+    if (table.hasNewOrder) return const Color(0xFFF59E0B);
+    if (table.hasReadyFood) return const Color(0xFF0D9488);
+    if (table.hasBillRequested) return const Color(0xFFEAB308);
+    if (table.isOccupied) return const Color(0xFF3B82F6);
+    return const Color(0xFF22C55E);
+  }
+
+  Widget _buildFlowAlertBanner({
+    required BuildContext context,
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required Color color,
+    required String buttonLabel,
+    required VoidCallback onAction,
+  }) {
+    final isDark = context.isDarkMode;
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: color.withAlpha(isDark ? 35 : 18),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withAlpha(isDark ? 160 : 130), width: 1.2),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(
+              color: color.withAlpha(isDark ? 50 : 30),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, size: 16, color: color),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: color,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: context.textSecondaryColor,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          ElevatedButton(
+            onPressed: onAction,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: color,
+              foregroundColor: Colors.white,
+              elevation: 0,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              minimumSize: const Size(0, 30),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+            ),
+            child: Text(
+              buttonLabel,
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildListCard(BuildContext context, DiningTableModel table) {
     final isDark = context.isDarkMode;
     final isCalling = table.isCalling;
+    final accentColor = _getTableAccentColor(table);
+    final myWaiterId = StorageService.instance.waiterUser?.id;
+    final isAssignedToMe = table.isAssignedTo(myWaiterId);
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       color: context.cardColor,
-      elevation: 0,
+      elevation: isCalling ? 2 : 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(
           color: isCalling
               ? AppColors.statusCalling
-              : table.isOccupied
-                  ? const Color(0xFF3B82F6).withAlpha(isDark ? 100 : 150)
-                  : context.cardBorderColor,
-          width: isCalling ? 2 : 1,
+              : isAssignedToMe
+                  ? const Color(0xFF16A34A)
+                  : table.isOccupied
+                      ? const Color(0xFF3B82F6).withAlpha(isDark ? 100 : 150)
+                      : context.cardBorderColor,
+          width: isCalling ? 2 : (isAssignedToMe ? 1.6 : 1),
         ),
       ),
-      child: InkWell(
-        onTap: () {
-          if (table.isOccupied) {
-            _showTableOrdersSheet(context, table);
-          } else {
-            _startOrderForTable(context, table);
-          }
-        },
+      child: ClipRRect(
         borderRadius: BorderRadius.circular(16),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Top Row: Code Box + Status + Lock
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  // Prominent Table Code Box (Matches Web!)
-                  PulsingBadge(
-                    isPulsing: isCalling,
-                    pulseColor: AppColors.statusCalling,
-                    borderRadius: BorderRadius.circular(10),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: _getStatusBgColor(table.availableStatus, isDark),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: _getStatusBorderColor(table.availableStatus, isDark),
-                          width: 1.5,
-                        ),
-                      ),
-                      child: Text(
-                        table.tableCode,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w900,
-                          color: _getStatusTextColor(table.availableStatus, isDark),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
+              // Vertical status accent strip
+              Container(
+                width: 5,
+                color: accentColor,
+              ),
 
-                  // Area & Seating
-                  Expanded(
+              // Card content
+              Expanded(
+                child: InkWell(
+                  onTap: () {
+                    if (table.isOccupied) {
+                      _showTableOrdersSheet(context, table);
+                    } else {
+                      _startOrderForTable(context, table);
+                    }
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          table.area,
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                            color: context.textPrimaryColor,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${table.capacity} Seats • ${table.isOccupied ? '${table.occupiedPaxTotal} Pax' : 'Vacant'}',
-                          style: TextStyle(fontSize: 12, color: context.textSecondaryColor),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  // Lock & Status Indicators
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (table.isLocked) ...[
-                        Container(
-                          padding: const EdgeInsets.all(5),
-                          margin: const EdgeInsets.only(right: 6),
-                          decoration: BoxDecoration(
-                            color: table.isLockedByMe
-                                ? const Color(0xFF3B82F6).withAlpha(30)
-                                : const Color(0xFFF97316).withAlpha(30),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Icon(
-                            Icons.lock,
-                            size: 14,
-                            color: table.isLockedByMe ? const Color(0xFF3B82F6) : const Color(0xFFF97316),
-                          ),
-                        ),
-                      ],
-                      StatusChip(
-                        status: isCalling ? 'calling' : table.availableStatus,
-                        showDot: true,
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-
-              // Customer Calling Banner (if active request)
-              if (isCalling) ...[
-                const SizedBox(height: 10),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: AppColors.statusCalling.withAlpha(isDark ? 40 : 25),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: AppColors.statusCalling.withAlpha(90)),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.notifications_active, size: 15, color: AppColors.statusCalling),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          'Customer requested assistance (${table.activeWaiterRequestsCount} call${table.activeWaiterRequestsCount > 1 ? 's' : ''})',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.statusCalling,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-
-              // Running Orders List Pills (Matches Web)
-              if (table.runningOrders.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: table.runningOrders.map((ord) {
-                    final ordNo = ord is Map ? (ord['order_number'] ?? '#${ord['id']}') : '#Order';
-                    final pax = ord is Map ? (ord['pax'] ?? ord['number_of_pax'] ?? 0) : 0;
-                    final isWaitingPayment = ord is Map && (ord['status'] == 'billed' || ord['status'] == 'payment_due');
-
-                    return Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: isWaitingPayment
-                            ? (isDark ? const Color(0xFF78350F).withAlpha(120) : const Color(0xFFFEF3C7))
-                            : (isDark ? context.surfaceColor : const Color(0xFFF1F5F9)),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: isWaitingPayment
-                              ? (isDark ? const Color(0xFFB45309) : const Color(0xFFFCD34D))
-                              : context.cardBorderColor,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          InkWell(
-                            onTap: () => _showTableOrdersSheet(context, table),
-                            child: Text(
-                              '$ordNo · P$pax',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: isWaitingPayment
-                                    ? (isDark ? const Color(0xFFFCD34D) : const Color(0xFF92400E))
-                                    : context.textPrimaryColor,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          InkWell(
-                            onTap: () => _startOrderForTable(context, table, specificOrderId: ord is Map ? ord['id'] : null),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF2563EB).withAlpha(isDark ? 50 : 25),
-                                borderRadius: BorderRadius.circular(4),
-                                border: Border.all(color: const Color(0xFF2563EB).withAlpha(100)),
-                              ),
-                              child: const Text(
-                                '+KOT',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF2563EB),
+                        // Top Row: Code Box + Status + Lock
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            // Prominent Table Code Box (Matches Web!)
+                            PulsingBadge(
+                              isPulsing: isCalling,
+                              pulseColor: AppColors.statusCalling,
+                              borderRadius: BorderRadius.circular(10),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: _getStatusBgColor(table.availableStatus, isDark),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: _getStatusBorderColor(table.availableStatus, isDark),
+                                    width: 1.5,
+                                  ),
+                                ),
+                                child: Text(
+                                  table.tableCode,
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w900,
+                                    color: _getStatusTextColor(table.availableStatus, isDark),
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        ],
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ],
+                            const SizedBox(width: 12),
 
-              const SizedBox(height: 12),
-              Divider(color: context.cardBorderColor, height: 1),
-              const SizedBox(height: 10),
-
-              // Bottom Action Row: Waiter + Order / KOT Actions
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  // Assigned Waiter Chip
-                  InkWell(
-                    onTap: () => _showAssignDialog(context, table),
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: table.waiterName != null
-                            ? const Color(0xFF22C55E).withAlpha(isDark ? 40 : 20)
-                            : context.surfaceColor,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: table.waiterName != null
-                              ? const Color(0xFF22C55E).withAlpha(90)
-                              : context.cardBorderColor,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.person_outline,
-                            size: 14,
-                            color: table.waiterName != null ? const Color(0xFF16A34A) : context.textSecondaryColor,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            table.waiterName ?? 'Assign Waiter',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: table.waiterName != null ? const Color(0xFF16A34A) : context.textSecondaryColor,
+                            // Area & Seating
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    table.area,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.bold,
+                                      color: context.textPrimaryColor,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Row(
+                                    children: [
+                                      Icon(
+                                        Icons.people_outline,
+                                        size: 13,
+                                        color: context.textSecondaryColor,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Flexible(
+                                        child: Text(
+                                          '${table.capacity} Seats • ${table.isOccupied ? '${table.occupiedPaxTotal} Pax' : 'Vacant'}',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: table.isOccupied ? (isDark ? const Color(0xFF60A5FA) : const Color(0xFF1D4ED8)) : context.textSecondaryColor,
+                                            fontWeight: table.isOccupied ? FontWeight.w600 : FontWeight.normal,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
                             ),
+
+                            // Lock & Status Indicators
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (isAssignedToMe) ...[
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                    margin: const EdgeInsets.only(right: 6),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF16A34A).withAlpha(isDark ? 40 : 25),
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(color: const Color(0xFF16A34A)),
+                                    ),
+                                    child: const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.person, size: 11, color: Color(0xFF16A34A)),
+                                        SizedBox(width: 3),
+                                        Text(
+                                          'My Table',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                            color: Color(0xFF16A34A),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                                if (table.isLocked) ...[
+                                  Container(
+                                    padding: const EdgeInsets.all(5),
+                                    margin: const EdgeInsets.only(right: 6),
+                                    decoration: BoxDecoration(
+                                      color: table.isLockedByMe
+                                          ? const Color(0xFF3B82F6).withAlpha(30)
+                                          : const Color(0xFFF97316).withAlpha(30),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Icon(
+                                      Icons.lock,
+                                      size: 14,
+                                      color: table.isLockedByMe ? const Color(0xFF3B82F6) : const Color(0xFFF97316),
+                                    ),
+                                  ),
+                                ],
+                                if (isCalling) ...[
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                    margin: const EdgeInsets.only(right: 6),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.statusCalling.withAlpha(isDark ? 40 : 25),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(color: AppColors.statusCalling.withAlpha(160)),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(Icons.notifications_active, size: 12, color: AppColors.statusCalling),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          '${table.activeWaiterRequestsCount} Call${table.activeWaiterRequestsCount > 1 ? 's' : ''}',
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.bold,
+                                            color: AppColors.statusCalling,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                                StatusChip(
+                                  status: isCalling ? 'calling' : table.availableStatus,
+                                  showDot: true,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+
+                        // Step 4: New Guest Order Banner (Requires Waiter Confirmation)
+                        if (table.hasNewOrder) ...[
+                          _buildFlowAlertBanner(
+                            context: context,
+                            icon: Icons.flash_on,
+                            title: 'New Order Round (${table.pendingConfirmationsCount})',
+                            subtitle: 'Needs KOT kitchen confirmation',
+                            color: const Color(0xFFF59E0B),
+                            buttonLabel: 'Review',
+                            onAction: () {
+                              showModalBottomSheet(
+                                context: context,
+                                isScrollControlled: true,
+                                backgroundColor: Colors.transparent,
+                                builder: (_) => ConfirmKotSheet(specificTableId: table.id),
+                              );
+                            },
                           ),
                         ],
-                      ),
+
+                        // Step 6: Food Ready to Serve Banner
+                        if (table.hasReadyFood) ...[
+                          _buildFlowAlertBanner(
+                            context: context,
+                            icon: Icons.check_circle_outline,
+                            title: 'Food Ready (${table.readyRoundsCount} round${table.readyRoundsCount > 1 ? 's' : ''})',
+                            subtitle: 'Kitchen prepared • Ready to serve',
+                            color: const Color(0xFF0D9488),
+                            buttonLabel: 'Serve',
+                            onAction: () async {
+                              final ok = await context.read<TablesProvider>().markOrderServed(table.activeOrderId ?? table.id);
+                              if (context.mounted && ok) {
+                                try {
+                                  context.read<LiveOperationsProvider>().fetchSummary(isSilent: true);
+                                } catch (_) {}
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text('✅ Table ${table.tableCode} items marked as served!'),
+                                    backgroundColor: const Color(0xFF059669),
+                                  ),
+                                );
+                              }
+                            },
+                          ),
+                        ],
+
+                        // Step 8: Bill Requested Banner
+                        if (table.hasBillRequested) ...[
+                          _buildFlowAlertBanner(
+                            context: context,
+                            icon: Icons.receipt_long,
+                            title: 'Guest Requested Bill',
+                            subtitle: 'Settlement required before freeing table',
+                            color: const Color(0xFFEAB308),
+                            buttonLabel: 'Settle',
+                            onAction: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(builder: (_) => BillScreen(orderId: table.activeOrderId ?? table.id)),
+                              );
+                            },
+                          ),
+                        ],
+
+                        // Running Orders List Pills (Matches Web)
+                        if (table.runningOrders.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: table.runningOrders.map((ord) {
+                              final ordNo = ord is Map ? (ord['order_number'] ?? '#${ord['id']}') : '#Order';
+                              final pax = ord is Map ? (ord['pax'] ?? ord['number_of_pax'] ?? 0) : 0;
+                              final isWaitingPayment = ord is Map && (ord['status'] == 'billed' || ord['status'] == 'payment_due');
+
+                              return Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: isWaitingPayment
+                                      ? (isDark ? const Color(0xFF78350F).withAlpha(120) : const Color(0xFFFEF3C7))
+                                      : (isDark ? context.surfaceColor : const Color(0xFFF1F5F9)),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: isWaitingPayment
+                                        ? (isDark ? const Color(0xFFB45309) : const Color(0xFFFCD34D))
+                                        : context.cardBorderColor,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    InkWell(
+                                      onTap: () => _showTableOrdersSheet(context, table),
+                                      child: Text(
+                                        '$ordNo · P$pax',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: isWaitingPayment
+                                              ? (isDark ? const Color(0xFFFCD34D) : const Color(0xFF92400E))
+                                              : context.textPrimaryColor,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    InkWell(
+                                      onTap: () => _startOrderForTable(context, table, specificOrderId: ord is Map ? ord['id'] : null),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF2563EB).withAlpha(isDark ? 50 : 25),
+                                          borderRadius: BorderRadius.circular(4),
+                                          border: Border.all(color: const Color(0xFF2563EB).withAlpha(100)),
+                                        ),
+                                        child: const Text(
+                                          '+KOT',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                            color: Color(0xFF2563EB),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                        ],
+
+                        const SizedBox(height: 12),
+                        Divider(color: context.cardBorderColor, height: 1),
+                        const SizedBox(height: 10),
+
+                        // Bottom Action Row: Waiter + Order / KOT Actions
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            // Assigned Waiter Chip
+                            InkWell(
+                              onTap: () => _showAssignDialog(context, table),
+                              borderRadius: BorderRadius.circular(8),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: table.waiterName != null
+                                      ? const Color(0xFF22C55E).withAlpha(isDark ? 40 : 20)
+                                      : context.surfaceColor,
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: table.waiterName != null
+                                        ? const Color(0xFF22C55E).withAlpha(90)
+                                        : context.cardBorderColor,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.person_outline,
+                                      size: 14,
+                                      color: table.waiterName != null ? const Color(0xFF16A34A) : context.textSecondaryColor,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      table.waiterName ?? 'Assign Waiter',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: table.waiterName != null ? const Color(0xFF16A34A) : context.textSecondaryColor,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+
+                            // Order Actions
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (isCalling) ...[
+                                  ElevatedButton.icon(
+                                    onPressed: () => _showTableOrdersSheet(context, table),
+                                    icon: const Icon(Icons.notifications_active, size: 13),
+                                    label: const Text('Attend', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: AppColors.statusCalling,
+                                      foregroundColor: Colors.white,
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                ],
+                                if (table.isOccupied) ...[
+                                  OutlinedButton.icon(
+                                    onPressed: () => _showTableOrdersSheet(context, table),
+                                    icon: const Icon(Icons.visibility_outlined, size: 13),
+                                    label: const Text('View', style: TextStyle(fontSize: 12)),
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                      side: BorderSide(color: context.cardBorderColor),
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  OutlinedButton.icon(
+                                    onPressed: () {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(builder: (_) => BillScreen(orderId: table.activeOrderId ?? table.id)),
+                                      );
+                                    },
+                                    icon: const Icon(Icons.receipt_long, size: 13),
+                                    label: const Text('Bill', style: TextStyle(fontSize: 12)),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: isDark ? AppColors.brandBase : AppColors.brandPrimary,
+                                      side: BorderSide(color: context.cardBorderColor),
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                ],
+                                ElevatedButton.icon(
+                                  onPressed: () => _startOrderForTable(context, table),
+                                  icon: Icon(table.isOccupied ? Icons.add : Icons.restaurant_menu, size: 14),
+                                  label: Text(
+                                    table.isOccupied ? '+KOT' : 'Order',
+                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                                  ),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppColors.brandPrimary,
+                                    foregroundColor: Colors.white,
+                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
-
-                  // Order Actions
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (table.isOccupied) ...[
-                        OutlinedButton(
-                          onPressed: () => _showTableOrdersSheet(context, table),
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                            side: BorderSide(color: context.cardBorderColor),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                          ),
-                          child: const Text('View', style: TextStyle(fontSize: 12)),
-                        ),
-                        const SizedBox(width: 8),
-                      ],
-                      ElevatedButton(
-                        onPressed: () => _startOrderForTable(context, table),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.brandPrimary,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                        ),
-                        child: Text(
-                          table.isOccupied ? '+KOT' : 'Order',
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+                ),
               ),
             ],
           ),
@@ -1161,7 +1769,7 @@ class TablesFloorScreen extends StatelessWidget {
                 crossAxisCount: 2,
                 crossAxisSpacing: 12,
                 mainAxisSpacing: 12,
-                childAspectRatio: 0.67,
+                childAspectRatio: 0.63,
               ),
               itemCount: areaTables.length,
               itemBuilder: (context, idx) => _buildGridCard(context, areaTables[idx]),
@@ -1176,171 +1784,433 @@ class TablesFloorScreen extends StatelessWidget {
   Widget _buildGridCard(BuildContext context, DiningTableModel table) {
     final isDark = context.isDarkMode;
     final isCalling = table.isCalling;
+    final accentColor = _getTableAccentColor(table);
+    final myWaiterId = StorageService.instance.waiterUser?.id;
+    final isAssignedToMe = table.isAssignedTo(myWaiterId);
 
     return Card(
       color: context.cardColor,
+      elevation: isCalling ? 2 : 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(
           color: isCalling
               ? AppColors.statusCalling
-              : table.isOccupied
-                  ? const Color(0xFF3B82F6).withAlpha(isDark ? 100 : 150)
-                  : context.cardBorderColor,
-          width: isCalling ? 2 : 1,
+              : isAssignedToMe
+                  ? const Color(0xFF16A34A)
+                  : table.isOccupied
+                      ? const Color(0xFF3B82F6).withAlpha(isDark ? 100 : 150)
+                      : context.cardBorderColor,
+          width: isCalling ? 2 : (isAssignedToMe ? 1.6 : 1),
         ),
       ),
-      child: InkWell(
-        onTap: () {
-          if (table.isOccupied) {
-            _showTableOrdersSheet(context, table);
-          } else {
-            _startOrderForTable(context, table);
-          }
-        },
+      child: ClipRRect(
         borderRadius: BorderRadius.circular(16),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header: Code Box + Status
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: _getStatusBgColor(table.availableStatus, isDark),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: _getStatusBorderColor(table.availableStatus, isDark)),
-                    ),
-                    child: Text(
-                      table.tableCode,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w900,
-                        color: _getStatusTextColor(table.availableStatus, isDark),
-                      ),
-                    ),
-                  ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Top Accent Line
+            Container(
+              height: 4,
+              color: accentColor,
+            ),
+            Expanded(
+              child: InkWell(
+                onTap: () {
+                  if (table.isOccupied) {
+                    _showTableOrdersSheet(context, table);
+                  } else {
+                    _startOrderForTable(context, table);
+                  }
+                },
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (table.isLocked) ...[
-                        Icon(
-                          Icons.lock,
-                          size: 13,
-                          color: table.isLockedByMe ? const Color(0xFF3B82F6) : const Color(0xFFF97316),
+                      // Header: Code Box + Status
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: _getStatusBgColor(table.availableStatus, isDark),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: _getStatusBorderColor(table.availableStatus, isDark)),
+                            ),
+                            child: Text(
+                              table.tableCode,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w900,
+                                color: _getStatusTextColor(table.availableStatus, isDark),
+                              ),
+                            ),
+                          ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (isAssignedToMe) ...[
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                  margin: const EdgeInsets.only(right: 4),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF16A34A).withAlpha(isDark ? 40 : 25),
+                                    borderRadius: BorderRadius.circular(4),
+                                    border: Border.all(color: const Color(0xFF16A34A)),
+                                  ),
+                                  child: const Text(
+                                    'Mine',
+                                    style: TextStyle(
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xFF16A34A),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              if (table.isLocked) ...[
+                                Icon(
+                                  Icons.lock,
+                                  size: 13,
+                                  color: table.isLockedByMe ? const Color(0xFF3B82F6) : const Color(0xFFF97316),
+                                ),
+                                const SizedBox(width: 4),
+                              ],
+                              StatusChip(status: isCalling ? 'calling' : table.availableStatus, showDot: false),
+                            ],
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+
+                      // Area & Seats
+                      Text(
+                        table.area,
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.textPrimaryColor),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 2),
+                      Row(
+                        children: [
+                          Icon(Icons.people_outline, size: 12, color: context.textSecondaryColor),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              '${table.capacity} Seats • ${table.isOccupied ? '${table.occupiedPaxTotal} Pax' : 'Vacant'}',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: table.isOccupied ? (isDark ? const Color(0xFF60A5FA) : const Color(0xFF1D4ED8)) : context.textSecondaryColor,
+                                fontWeight: table.isOccupied ? FontWeight.w600 : FontWeight.normal,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+
+                      // Running order pills on grid card (Matches Web)
+                      if (table.runningOrders.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 4,
+                          runSpacing: 4,
+                          children: table.runningOrders.take(2).map((ord) {
+                            final ordNo = ord is Map ? (ord['order_number'] ?? '#${ord['id']}') : '#Ord';
+                            return Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF2563EB).withAlpha(isDark ? 40 : 20),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: const Color(0xFF2563EB).withAlpha(80)),
+                              ),
+                              child: Text(
+                                '$ordNo',
+                                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF2563EB)),
+                              ),
+                            );
+                          }).toList(),
                         ),
-                        const SizedBox(width: 4),
                       ],
-                      StatusChip(status: isCalling ? 'calling' : table.availableStatus, showDot: false),
+
+                      // Table status badges (Uncluttered, high-contrast, non-exclusive)
+                      Builder(builder: (context) {
+                        final statusBadges = <Widget>[];
+
+                        if (isCalling) {
+                          statusBadges.add(
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                              decoration: BoxDecoration(
+                                color: AppColors.statusCalling.withAlpha(isDark ? 50 : 25),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: AppColors.statusCalling, width: 1.2),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.notifications_active, size: 11, color: AppColors.statusCalling),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    table.activeWaiterRequestsCount > 1
+                                        ? 'Call waiter (${table.activeWaiterRequestsCount})'
+                                        : 'Call waiter',
+                                    style: const TextStyle(
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppColors.statusCalling,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }
+
+                        if (table.hasBillRequested) {
+                          statusBadges.add(
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEAB308).withAlpha(isDark ? 50 : 25),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: const Color(0xFFEAB308), width: 1.2),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.receipt_long, size: 11, color: Color(0xFFEAB308)),
+                                  SizedBox(width: 3),
+                                  Text(
+                                    'Get my bill',
+                                    style: TextStyle(
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: Color(0xFFEAB308),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }
+
+                        if (table.hasNewOrder) {
+                          statusBadges.add(
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF59E0B).withAlpha(isDark ? 50 : 25),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: const Color(0xFFF59E0B), width: 1.2),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.flash_on, size: 11, color: Color(0xFFF59E0B)),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    table.pendingConfirmationsCount > 1
+                                        ? 'New Order (${table.pendingConfirmationsCount})'
+                                        : 'New Order',
+                                    style: const TextStyle(
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: Color(0xFFF59E0B),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }
+
+                        if (table.hasReadyFood) {
+                          statusBadges.add(
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF0D9488).withAlpha(isDark ? 50 : 25),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: const Color(0xFF0D9488), width: 1.2),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.room_service, size: 11, color: Color(0xFF0D9488)),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    table.readyRoundsCount > 1
+                                        ? 'Ready (${table.readyRoundsCount})'
+                                        : 'Ready',
+                                    style: const TextStyle(
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: Color(0xFF0D9488),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }
+
+                        if (statusBadges.isEmpty) return const SizedBox.shrink();
+
+                        return Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Wrap(
+                            spacing: 4,
+                            runSpacing: 4,
+                            children: statusBadges,
+                          ),
+                        );
+                      }),
+
+                      const Spacer(),
+
+                      // Waiter info
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: context.surfaceColor,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: context.cardBorderColor),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.person_outline,
+                              size: 12,
+                              color: isAssignedToMe ? const Color(0xFF16A34A) : (table.waiterName != null ? const Color(0xFF16A34A) : context.textSecondaryColor),
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                isAssignedToMe ? '⭐ You (Assigned)' : (table.waiterName ?? 'Unassigned'),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: isAssignedToMe
+                                      ? const Color(0xFF16A34A)
+                                      : (table.waiterName != null ? (isDark ? const Color(0xFF4ADE80) : const Color(0xFF15803D)) : context.textSecondaryColor),
+                                  fontWeight: (isAssignedToMe || table.waiterName != null) ? FontWeight.bold : FontWeight.normal,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+
+                      // Action Buttons
+                      Row(
+                        children: [
+                          Expanded(
+                            child: SizedBox(
+                              height: 32,
+                              child: ElevatedButton.icon(
+                                onPressed: () async {
+                                  if (table.isCalling) {
+                                    _showTableOrdersSheet(context, table);
+                                  } else if (table.hasNewOrder) {
+                                    showModalBottomSheet(
+                                      context: context,
+                                      isScrollControlled: true,
+                                      backgroundColor: Colors.transparent,
+                                      builder: (_) => ConfirmKotSheet(specificTableId: table.id),
+                                    );
+                                  } else if (table.hasReadyFood) {
+                                    final ok = await context.read<TablesProvider>().markOrderServed(table.activeOrderId ?? table.id);
+                                    if (context.mounted && ok) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Text('✅ Table ${table.tableCode} items marked as served!'),
+                                          backgroundColor: const Color(0xFF059669),
+                                        ),
+                                      );
+                                    }
+                                  } else if (table.hasBillRequested) {
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(builder: (_) => BillScreen(orderId: table.activeOrderId ?? table.id)),
+                                    );
+                                  } else {
+                                    _startOrderForTable(context, table);
+                                  }
+                                },
+                                icon: Icon(
+                                  table.isCalling
+                                      ? Icons.notifications_active
+                                      : (table.hasNewOrder
+                                          ? Icons.flash_on
+                                          : table.hasReadyFood
+                                              ? Icons.check_circle_outline
+                                              : table.hasBillRequested
+                                                  ? Icons.receipt_long
+                                                  : (table.isOccupied ? Icons.add : Icons.restaurant_menu)),
+                                  size: 13,
+                                ),
+                                label: Text(
+                                  table.isCalling
+                                      ? 'Attend'
+                                      : (table.hasNewOrder
+                                          ? 'Review'
+                                          : table.hasReadyFood
+                                              ? 'Serve'
+                                              : table.hasBillRequested
+                                                  ? 'Bill'
+                                                  : (table.isOccupied ? '+KOT' : 'Order')),
+                                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
+                                ),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: table.isCalling
+                                      ? AppColors.statusCalling
+                                      : (table.hasNewOrder
+                                          ? const Color(0xFFF59E0B)
+                                          : table.hasReadyFood
+                                              ? const Color(0xFF0D9488)
+                                              : table.hasBillRequested
+                                                  ? const Color(0xFFEAB308)
+                                                  : AppColors.brandPrimary),
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          SizedBox(
+                            height: 32,
+                            width: 32,
+                            child: IconButton(
+                              onPressed: () => _showAssignDialog(context, table),
+                              icon: const Icon(Icons.person_add_outlined, size: 15),
+                              tooltip: 'Assign Staff',
+                              style: IconButton.styleFrom(
+                                backgroundColor: context.surfaceColor,
+                                padding: EdgeInsets.zero,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                  side: BorderSide(color: context.cardBorderColor),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
-                ],
-              ),
-              const SizedBox(height: 8),
-
-              // Area & Seats
-              Text(
-                table.area,
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.textPrimaryColor),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              Text(
-                '${table.capacity} Seats • ${table.isOccupied ? '${table.occupiedPaxTotal} Pax' : 'Vacant'}',
-                style: TextStyle(fontSize: 11, color: context.textSecondaryColor),
-              ),
-
-              // Running order pills on grid card (Matches Web)
-              if (table.runningOrders.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 4,
-                  runSpacing: 4,
-                  children: table.runningOrders.take(2).map((ord) {
-                    final ordNo = ord is Map ? (ord['order_number'] ?? '#${ord['id']}') : '#Ord';
-                    return Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF2563EB).withAlpha(isDark ? 40 : 20),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: const Color(0xFF2563EB).withAlpha(80)),
-                      ),
-                      child: Text(
-                        '$ordNo',
-                        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF2563EB)),
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ],
-
-              const Spacer(),
-
-              // Waiter info
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: context.surfaceColor,
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: context.cardBorderColor),
-                ),
-                child: Text(
-                  table.waiterName != null ? '👤 ${table.waiterName}' : 'Unassigned',
-                  style: TextStyle(fontSize: 11, color: context.textSecondaryColor),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                 ),
               ),
-              const SizedBox(height: 8),
-
-              // Action Buttons
-              Row(
-                children: [
-                  Expanded(
-                    child: SizedBox(
-                      height: 32,
-                      child: ElevatedButton(
-                        onPressed: () => _startOrderForTable(context, table),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.brandPrimary,
-                          foregroundColor: Colors.white,
-                          padding: EdgeInsets.zero,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                        ),
-                        child: Text(
-                          table.isOccupied ? '+KOT' : 'Order',
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  SizedBox(
-                    height: 32,
-                    width: 32,
-                    child: IconButton(
-                      onPressed: () => _showAssignDialog(context, table),
-                      icon: const Icon(Icons.badge, size: 16),
-                      tooltip: 'Assign Staff',
-                      style: IconButton.styleFrom(
-                        backgroundColor: context.surfaceColor,
-                        padding: EdgeInsets.zero,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          side: BorderSide(color: context.cardBorderColor),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -1469,6 +2339,45 @@ class TablesFloorScreen extends StatelessWidget {
                   Icons.notifications_active,
                   size: 14,
                   color: AppColors.statusCalling,
+                ),
+              )
+            else if (table.hasNewOrder)
+              Positioned(
+                top: 6,
+                left: 6,
+                child: Container(
+                  padding: const EdgeInsets.all(2),
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFF59E0B),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.flash_on, size: 10, color: Colors.white),
+                ),
+              )
+            else if (table.hasReadyFood)
+              Positioned(
+                top: 6,
+                left: 6,
+                child: Container(
+                  padding: const EdgeInsets.all(2),
+                  decoration: const BoxDecoration(
+                    color: Color(0xFF0D9488),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.check, size: 10, color: Colors.white),
+                ),
+              )
+            else if (table.hasBillRequested)
+              Positioned(
+                top: 6,
+                left: 6,
+                child: Container(
+                  padding: const EdgeInsets.all(2),
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFEAB308),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.receipt_long, size: 10, color: Colors.white),
                 ),
               ),
           ],

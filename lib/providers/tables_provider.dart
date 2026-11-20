@@ -1,14 +1,19 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../core/api/api_client.dart';
+import '../core/services/audio_service.dart';
 import '../core/services/storage_service.dart';
 import '../models/table_model.dart';
 import '../models/order_model.dart';
+import '../models/pending_confirmation_model.dart';
+import '../models/table_assignment_model.dart';
+import '../models/bill_model.dart';
 
 enum TableViewType { list, grid, layout }
 
 class TablesProvider extends ChangeNotifier {
   final ApiClient _api = ApiClient();
+  final AudioService _audio = AudioService();
   final StorageService _storage = StorageService.instance;
 
   List<DiningTableModel> _tables = [];
@@ -18,6 +23,16 @@ class TablesProvider extends ChangeNotifier {
   TableViewType _viewType = TableViewType.list;
   bool _myTablesOnly = false;
   Timer? _pollingTimer;
+
+  // Notified sets to avoid repeated alerts for the same event
+  final Set<int> _notifiedCallingTableIds = {};
+  final Set<int> _notifiedNewOrderTableIds = {};
+  final Set<int> _notifiedReadyTableIds = {};
+  final Set<int> _notifiedBillTableIds = {};
+
+  void Function(DiningTableModel table, int count)? onNewOrderRound;
+  void Function(DiningTableModel table)? onFoodReady;
+  void Function(DiningTableModel table)? onBillRequested;
 
   bool get _canFetch =>
       _storage.isDemoMode ||
@@ -151,6 +166,63 @@ class TablesProvider extends ChangeNotifier {
     try {
       final fetched = await _api.getTables(all: !_myTablesOnly);
       _tables = fetched;
+
+      final myWaiterId = _storage.waiterUser?.id;
+      final bool hasAnyAssigned = myWaiterId != null &&
+          fetched.any((tbl) => tbl.waiterId == myWaiterId || tbl.backupWaiterId == myWaiterId);
+
+      // Real-time table alert triggers for Steps 4, 6, 8
+      for (final t in fetched) {
+        final isAssigned = myWaiterId == null ||
+            t.waiterId == myWaiterId ||
+            t.backupWaiterId == myWaiterId ||
+            (!hasAnyAssigned && (t.waiterId == null && t.backupWaiterId == null));
+
+        // Active waiter request on table: Customer Calling (Vibrate & Bell)
+        if (t.isCalling && isAssigned) {
+          if (!_notifiedCallingTableIds.contains(t.id)) {
+            _notifiedCallingTableIds.add(t.id);
+            _audio.playBell();
+            _audio.vibrateWaiterRequest();
+          }
+        } else if (!t.isCalling) {
+          _notifiedCallingTableIds.remove(t.id);
+        }
+
+        // 1. Step 4: Guest placed order via table QR (waiting for confirmation)
+        if (t.hasNewOrder && isAssigned) {
+          if (!_notifiedNewOrderTableIds.contains(t.id)) {
+            _notifiedNewOrderTableIds.add(t.id);
+            _audio.playOrderAlert();
+            onNewOrderRound?.call(t, t.pendingConfirmationsCount > 0 ? t.pendingConfirmationsCount : 1);
+          }
+        } else if (!t.hasNewOrder) {
+          _notifiedNewOrderTableIds.remove(t.id);
+        }
+
+        // 2. Step 6: Kitchen marked KOT Food ready
+        if (t.hasReadyFood && isAssigned) {
+          if (!_notifiedReadyTableIds.contains(t.id)) {
+            _notifiedReadyTableIds.add(t.id);
+            _audio.playBell();
+            _audio.vibrateOrderAlert();
+            onFoodReady?.call(t);
+          }
+        } else if (!t.hasReadyFood) {
+          _notifiedReadyTableIds.remove(t.id);
+        }
+
+        // 3. Step 8: Guest requested bill
+        if (t.hasBillRequested && isAssigned) {
+          if (!_notifiedBillTableIds.contains(t.id)) {
+            _notifiedBillTableIds.add(t.id);
+            _audio.playBell();
+            onBillRequested?.call(t);
+          }
+        } else if (!t.hasBillRequested) {
+          _notifiedBillTableIds.remove(t.id);
+        }
+      }
     } catch (e) {
       debugPrint('Error loading tables: $e');
     } finally {
@@ -201,6 +273,75 @@ class TablesProvider extends ChangeNotifier {
   /// GET /api/v1/waiter/tables/{id}/orders
   Future<List<OrderModel>> getTableOrders(int tableId) async {
     return _api.getTableOrders(tableId);
+  }
+
+  Future<List<PendingConfirmationModel>> getPendingConfirmations() async {
+    return _api.getPendingConfirmations();
+  }
+
+  Future<bool> confirmKot(int id, {int? orderId}) async {
+    final success = await _api.confirmKot(id, orderId: orderId);
+    if (success) {
+      _audio.playSuccess();
+      await loadTables(isSilent: true);
+    }
+    return success;
+  }
+
+  Future<bool> rejectKot(int id, {int? orderId, required String reason}) async {
+    final success = await _api.rejectKot(id, orderId: orderId, reason: reason);
+    if (success) {
+      await loadTables(isSilent: true);
+    }
+    return success;
+  }
+
+  Future<bool> updateKotStatus(int id, String status) async {
+    return _api.updateKotStatus(id, status);
+  }
+
+  Future<bool> markOrderServed(dynamic orderId) async {
+    final success = await _api.markOrderServed(orderId);
+    if (success) {
+      _audio.playSuccess();
+      await loadTables(isSilent: true);
+    }
+    return success;
+  }
+
+  Future<BillModel?> getOrderBill(int orderId) async {
+    return _api.getOrderBill(orderId);
+  }
+
+  Future<bool> setOrderTip(int orderId, {double? amount, double? percent}) async {
+    return _api.setOrderTip(orderId, amount: amount, percent: percent);
+  }
+
+  Future<bool> processOrderPayment(
+    int orderId, {
+    required String method,
+    required double amount,
+    double? tipAmount,
+  }) async {
+    final success = await _api.processOrderPayment(
+      orderId,
+      method: method,
+      amount: amount,
+      tipAmount: tipAmount,
+    );
+    if (success) {
+      _audio.playSuccess();
+      await loadTables(isSilent: true);
+    }
+    return success;
+  }
+
+  Future<List<TableAssignmentModel>> getTableAssignments() async {
+    return _api.getTableAssignments();
+  }
+
+  Future<bool> removeWaiterAssignment(int id) async {
+    return _api.removeWaiterAssignment(id);
   }
 
   /// POST /api/v1/waiter/tables/{id}/assign-waiter

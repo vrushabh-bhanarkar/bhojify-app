@@ -1,3 +1,5 @@
+import '../core/services/storage_service.dart';
+
 class CategoryModel {
   final int id;
   final String name;
@@ -138,7 +140,7 @@ class MenuItemModel {
           (json['image'] != null && json['image'].toString().startsWith('http')
               ? json['image'].toString()
               : (json['image'] != null && json['image'].toString().isNotEmpty
-                  ? 'https://resteraunt.n2nhostings.com/user-uploads/item/${json['image']}'
+                  ? '${_resolveItemPhotoBase()}/user-uploads/item/${json['image']}'
                   : null)),
       type: json['type']?.toString().toLowerCase() ??
           (json['is_veg'] == true ? 'veg' : 'non_veg'),
@@ -146,6 +148,14 @@ class MenuItemModel {
       variations: vars,
       modifierGroups: mods,
     );
+  }
+
+  static String _resolveItemPhotoBase() {
+    try {
+      return StorageService.instance.baseOrigin;
+    } catch (_) {
+      return 'https://bhojify.45-129-86-101.nip.io';
+    }
   }
 
   MenuItemModel copyWith({

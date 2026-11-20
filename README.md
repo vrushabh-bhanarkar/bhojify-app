@@ -1,10 +1,10 @@
 # 🍽️ RestPOS - Waiter Flutter Application
 
-A modern, production-grade Flutter application built for Restaurant Waiters and Service Staff, designed to pair with the [RestPOS Platform](https://resteraunt.n2nhostings.com/). It connects directly with the Restaurant POS Backend, providing real-time customer table call management, order assignment acceptance/decline, dining room floor plans, tableside order taking, audio alert notifications, and offline synchronization.
+A modern, production-grade Flutter application built for Restaurant Waiters and Service Staff, designed to pair with the [RestPOS Platform](https://bhojify.45-129-87-65.nip.io/restaurant/terrace-tales). It connects directly with the Restaurant POS Backend, providing real-time customer table call management, order assignment acceptance/decline, dining room floor plans, tableside order taking, audio alert notifications, and offline synchronization.
 
 ---
 
-## 🎨 Design System & UI Matching `https://resteraunt.n2nhostings.com/`
+## 🎨 Design System & UI Matching `https://bhojify.45-129-87-65.nip.io/restaurant/terrace-tales`
 
 * **Typography**: Clean `Figtree` text hierarchy with high legibility across all platforms.
 * **Color Palette**: RestPOS Tailwind theme with `--color-base` violet accents:

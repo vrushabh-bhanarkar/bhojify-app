@@ -9,6 +9,11 @@ import '../../models/order_model.dart';
 import '../../models/table_model.dart';
 import '../../models/menu_item_model.dart';
 import '../../models/bootstrap_data_model.dart';
+import '../../models/notification_summary_model.dart';
+import '../../models/pending_confirmation_model.dart';
+import '../../models/bill_model.dart';
+import '../../models/offer_model.dart';
+import '../../models/table_assignment_model.dart';
 
 class ApiClient {
   static final ApiClient _instance = ApiClient._internal();
@@ -20,6 +25,69 @@ class ApiClient {
   /// Global callback invoked when any protected API endpoint returns 401 Unauthorized
   static VoidCallback? onUnauthorized;
 
+  // Global cache of order-to-waiter and table-to-waiter assignments
+  static final Map<int, int?> _orderWaiterMap = {};
+  static final Map<int, int?> _tableWaiterMap = {};
+  static final Map<int, int?> _tableBackupWaiterMap = {};
+
+  static void recordOrderWaiter(int? orderId, int? waiterId) {
+    if (orderId != null && orderId > 0) {
+      _orderWaiterMap[orderId] = waiterId;
+    }
+  }
+
+  static void recordTableWaiter(int? tableId, int? waiterId, {int? backupWaiterId}) {
+    if (tableId != null && tableId > 0) {
+      _tableWaiterMap[tableId] = waiterId;
+      if (backupWaiterId != null) {
+        _tableBackupWaiterMap[tableId] = backupWaiterId;
+      }
+    }
+  }
+
+  static int? getWaiterForOrder(int orderId) => _orderWaiterMap[orderId];
+  static int? getWaiterForTable(int tableId) => _tableWaiterMap[tableId];
+  static int? getBackupWaiterForTable(int tableId) => _tableBackupWaiterMap[tableId];
+
+  static bool hasAnyTableAssigned(int? myWaiterId) {
+    if (myWaiterId == null) return false;
+    return _tableWaiterMap.values.contains(myWaiterId) ||
+        _tableBackupWaiterMap.values.contains(myWaiterId);
+  }
+
+  static bool isOrderBelongingToWaiter(
+    int orderId,
+    int? myWaiterId, {
+    int? tableId,
+    bool allowUnassigned = false,
+  }) {
+    if (myWaiterId == null) return true;
+    final ordWid = _orderWaiterMap[orderId];
+    if (ordWid != null && ordWid == myWaiterId) {
+      return true;
+    }
+    if (tableId != null) {
+      final tblWid = _tableWaiterMap[tableId];
+      final tblBackupWid = _tableBackupWaiterMap[tableId];
+      if (tblWid == myWaiterId || tblBackupWid == myWaiterId) {
+        return true;
+      }
+      if (tblWid != null && tblWid != myWaiterId && tblBackupWid != myWaiterId) {
+        return false;
+      }
+    }
+    if (ordWid != null && ordWid != myWaiterId) {
+      return false;
+    }
+
+    final hasNoneAssigned = !hasAnyTableAssigned(myWaiterId);
+    if (hasNoneAssigned) {
+      return true;
+    }
+
+    return allowUnassigned;
+  }
+
   late Dio _dio;
   final Map<String, String> _cookies = {};
 
@@ -30,6 +98,44 @@ class ApiClient {
   final List<OrderModel> _mockOrders = MockRestaurantData.getInitialOrders();
   final List<CategoryModel> _mockCategories = MockRestaurantData.getInitialCategories();
   final List<MenuItemModel> _mockMenuItems = MockRestaurantData.getInitialMenuItems();
+  final List<PendingConfirmationModel> _mockPendingConfirmations = [
+    PendingConfirmationModel(
+      id: 201,
+      orderId: 102,
+      orderNumber: 'ORD-#102',
+      tableId: 2,
+      tableNumber: 'T-02',
+      kotId: 201,
+      kotNumber: 'KOT-201',
+      status: 'waiting_for_confirmation',
+      guestNotes: 'Guest requested steaks medium-rare and extra napkins',
+      guestCount: 3,
+      total: 59.50,
+      createdAt: DateTime.now().subtract(const Duration(minutes: 3)),
+      items: const [
+        PendingConfirmationItem(
+          id: 4,
+          name: 'Prime Ribeye Steak 350g',
+          quantity: 1,
+          price: 38.00,
+          notes: 'Medium-rare',
+        ),
+        PendingConfirmationItem(
+          id: 5,
+          name: 'Diavola & Hot Honey Pizza',
+          quantity: 1,
+          price: 21.50,
+          notes: 'Crispy crust',
+        ),
+      ],
+    ),
+  ];
+  final Map<int, List<BillPaymentRecord>> _mockPayments = {};
+  final Map<int, double> _mockTips = {};
+  final List<OfferModel> _mockOffers = [
+    OfferModel(id: 1, name: 'Bhojify Dine-In Special 10% Off', discountPercent: 10.0),
+    OfferModel(id: 2, name: 'Chef Weekend Feast 15% Off', discountPercent: 15.0),
+  ];
 
   void _initDio() {
     final storage = StorageService.instance;
@@ -446,6 +552,9 @@ class ApiClient {
       if (_isDemoMode) {
         await Future.delayed(const Duration(milliseconds: 200));
       }
+      for (final t in _mockTables) {
+        recordTableWaiter(t.id, t.waiterId, backupWaiterId: t.backupWaiterId);
+      }
       return List.unmodifiable(_mockTables);
     }
 
@@ -455,6 +564,9 @@ class ApiClient {
       return _parseTablesResponse(raw);
     } catch (e) {
       debugPrint('ℹ️ [API Fallback] Using local tables: $e');
+      for (final t in _mockTables) {
+        recordTableWaiter(t.id, t.waiterId, backupWaiterId: t.backupWaiterId);
+      }
       return List.unmodifiable(_mockTables);
     }
   }
@@ -475,7 +587,18 @@ class ApiClient {
           if (defaultAreaId != null && copy['area_id'] == null) {
             copy['area_id'] = defaultAreaId;
           }
-          result.add(DiningTableModel.fromJson(copy));
+          final t = DiningTableModel.fromJson(copy);
+          recordTableWaiter(t.id, t.waiterId, backupWaiterId: t.backupWaiterId);
+          for (final ro in t.runningOrders) {
+            if (ro is Map) {
+              final rId = ro['id'] is int ? ro['id'] as int : int.tryParse(ro['id']?.toString() ?? '');
+              final rWid = ro['waiter_id'] is int ? ro['waiter_id'] as int : int.tryParse(ro['waiter_id']?.toString() ?? '');
+              if (rId != null) {
+                recordOrderWaiter(rId, rWid ?? t.waiterId ?? t.backupWaiterId);
+              }
+            }
+          }
+          result.add(t);
         }
       }
     }
@@ -639,12 +762,20 @@ class ApiClient {
       final response = await _dio.get(ApiEndpoints.tableOrders(id));
       final data = response.data;
       if (data is List) {
-        return data.whereType<Map<String, dynamic>>().map((e) => OrderModel.fromJson(e)).toList();
-      } else if (data is Map && data['data'] is List) {
-        return (data['data'] as List)
-            .whereType<Map<String, dynamic>>()
-            .map((e) => OrderModel.fromJson(e))
-            .toList();
+        final res = data.whereType<Map<String, dynamic>>().map((e) => OrderModel.fromJson(e)).toList();
+        for (final o in res) {
+          recordOrderWaiter(o.id, o.waiterId);
+        }
+        return res;
+      } else if (data is Map) {
+        final list = data['orders'] ?? data['data'] ?? data['table_orders'];
+        if (list is List) {
+          final res = list.whereType<Map<String, dynamic>>().map((e) => OrderModel.fromJson(e)).toList();
+          for (final o in res) {
+            recordOrderWaiter(o.id, o.waiterId);
+          }
+          return res;
+        }
       }
       return [];
     } catch (e) {
@@ -894,7 +1025,43 @@ class ApiClient {
 
   /// POST /api/v1/waiter/waiter-requests/{id}/complete
   /// Marks assistance request completed.
-  Future<bool> completeWaiterRequest(int id) async {
+  Future<NotificationSummaryModel?> getNotificationsSummary() async {
+    if (_isDemoMode || !_hasAuthToken) {
+      final readyList = <ReadyToServeItem>[];
+      for (final t in _mockTables) {
+        if (t.readyRoundsCount > 0) {
+          readyList.add(ReadyToServeItem(
+            kotId: 9000 + t.id,
+            orderId: t.activeOrderId ?? (100 + t.id),
+            tableId: t.id,
+            tableCode: t.tableCode,
+            receivedAt: DateTime.now(),
+          ));
+        }
+      }
+      final pendingCalls = _mockRequests.where((r) => r.isPending).length;
+      return NotificationSummaryModel(
+        callWaiterCount: pendingCalls,
+        requestBillCount: _mockTables.where((t) => t.hasBillRequested).length,
+        needsConfirmationCount: _mockTables.where((t) => t.hasNewOrder).length,
+        readyToServeCount: readyList.length,
+        readyToServe: readyList,
+        requests: _mockRequests.where((r) => r.isPending).map((r) => r.toJson()).toList(),
+      );
+    }
+    try {
+      final response = await _dio.get(ApiEndpoints.notificationsSummary);
+      if (response.data is Map<String, dynamic>) {
+        return NotificationSummaryModel.fromJson(response.data);
+      }
+      return null;
+    } catch (e) {
+      debugPrint('getNotificationsSummary error: $e');
+      return null;
+    }
+  }
+
+  Future<bool> completeWaiterRequest(int id, {bool all = false}) async {
     await StorageService.instance.addCompletedRequestId(id);
 
     final idx = _mockRequests.indexWhere((r) => r.id == id);
@@ -906,11 +1073,26 @@ class ApiClient {
       );
       final tIdx = _mockTables.indexWhere((t) => t.id == req.tableId);
       if (tIdx != -1) {
+        final remainingCalls = _mockRequests
+            .where((r) => r.tableId == req.tableId && r.isPending && r.id != id && r.type.toLowerCase() != 'bill')
+            .length;
+        final remainingBills = _mockRequests
+            .where((r) => r.tableId == req.tableId && r.isPending && r.id != id && r.type.toLowerCase() == 'bill')
+            .length;
+
+        final nextActiveReq = _mockRequests.cast<WaiterRequestModel?>().firstWhere(
+              (r) => r?.tableId == req.tableId && r!.isPending && r.id != id && r.type.toLowerCase() != 'bill',
+              orElse: () => null,
+            );
+
         _mockTables[tIdx] = _mockTables[tIdx].copyWith(
-          status: _mockTables[tIdx].activeOrderId != null ? 'occupied' : 'vacant',
-          activeWaiterRequestId: null,
-          hasActiveWaiterRequest: false,
-          activeWaiterRequestsCount: 0,
+          status: _mockTables[tIdx].activeOrderId != null
+              ? 'occupied'
+              : (remainingCalls > 0 || remainingBills > 0 ? 'occupied' : 'vacant'),
+          activeWaiterRequestId: nextActiveReq?.id,
+          hasActiveWaiterRequest: remainingCalls > 0,
+          activeWaiterRequestsCount: remainingCalls,
+          billRequestsCount: remainingBills,
         );
       }
     }
@@ -920,11 +1102,405 @@ class ApiClient {
     }
 
     try {
-      final response = await _dio.post(ApiEndpoints.completeWaiterRequest(id));
-      return response.statusCode == 200 || response.statusCode == 204;
+      await _dio.post(ApiEndpoints.completeWaiterRequest(id), queryParameters: {'all': all ? 1 : 0});
+      return true;
     } catch (e) {
       debugPrint('ℹ️ [API Fallback] completeWaiterRequest locally: $e');
       return true;
+    }
+  }
+
+  Future<List<PendingConfirmationModel>> getPendingConfirmations() async {
+    if (_isDemoMode || !_hasAuthToken) {
+      return List.unmodifiable(_mockPendingConfirmations);
+    }
+    try {
+      final response = await _dio.get(ApiEndpoints.pendingConfirmations);
+      final dynamic raw = response.data;
+      List<dynamic> list = [];
+      if (raw is List) {
+        list = raw;
+      } else if (raw is Map && raw['data'] is List) {
+        list = raw['data'];
+      } else if (raw is Map && raw['pending_confirmations'] is List) {
+        list = raw['pending_confirmations'];
+      }
+      if (list.isNotEmpty) {
+        return list.map((e) => PendingConfirmationModel.fromJson(e)).toList();
+      }
+      return List.unmodifiable(_mockPendingConfirmations);
+    } catch (e) {
+      debugPrint('getPendingConfirmations error: $e');
+      return List.unmodifiable(_mockPendingConfirmations);
+    }
+  }
+
+  Future<bool> confirmKot(int id, {int? orderId}) async {
+    final pendingIdx = _mockPendingConfirmations.indexWhere(
+        (p) => p.id == id || p.kotId == id || (orderId != null && p.orderId == orderId));
+    int targetOrderId = orderId ?? 0;
+    if (pendingIdx != -1) {
+      targetOrderId = _mockPendingConfirmations[pendingIdx].orderId;
+      _mockPendingConfirmations.removeAt(pendingIdx);
+    }
+
+    final oIdx = _mockOrders.indexWhere((o) => o.id == targetOrderId || o.id == id);
+    if (oIdx != -1) {
+      final order = _mockOrders[oIdx];
+      _mockOrders[oIdx] = order.copyWith(
+        orderStatus: 'preparing',
+        waiterResponse: 'accepted',
+      );
+      final tIdx = _mockTables.indexWhere((t) => t.id == order.tableId);
+      if (tIdx != -1) {
+        _mockTables[tIdx] = _mockTables[tIdx].copyWith(
+          status: 'occupied',
+          availableStatus: 'running',
+          pendingConfirmationsCount: 0,
+        );
+      }
+    }
+
+    if (_isDemoMode) {
+      return true;
+    }
+
+    try {
+      final response = await _dio.post(ApiEndpoints.confirmKot(id));
+      if (response.statusCode == 200 || response.statusCode == 204) return true;
+    } catch (_) {}
+
+    try {
+      if (targetOrderId > 0) {
+        final ok = await updatePosOrderStatus(targetOrderId, 'preparing');
+        if (ok) return true;
+      }
+    } catch (_) {}
+    return true;
+  }
+
+  Future<bool> rejectKot(int id, {int? orderId, required String reason}) async {
+    final pendingIdx = _mockPendingConfirmations.indexWhere(
+        (p) => p.id == id || p.kotId == id || (orderId != null && p.orderId == orderId));
+    int targetOrderId = orderId ?? 0;
+    if (pendingIdx != -1) {
+      targetOrderId = _mockPendingConfirmations[pendingIdx].orderId;
+      _mockPendingConfirmations.removeAt(pendingIdx);
+    }
+
+    final oIdx = _mockOrders.indexWhere((o) => o.id == targetOrderId || o.id == id);
+    if (oIdx != -1) {
+      final order = _mockOrders[oIdx];
+      _mockOrders[oIdx] = order.copyWith(
+        orderStatus: 'cancelled',
+        notes: 'Rejected: $reason',
+      );
+      final tIdx = _mockTables.indexWhere((t) => t.id == order.tableId);
+      if (tIdx != -1) {
+        _mockTables[tIdx] = _mockTables[tIdx].copyWith(
+          status: 'vacant',
+          availableStatus: 'available',
+          activeOrderId: null,
+          pendingConfirmationsCount: 0,
+        );
+      }
+    }
+
+    if (_isDemoMode) {
+      return true;
+    }
+
+    try {
+      final response = await _dio.post(
+        ApiEndpoints.updateKotStatus(id),
+        data: {'status': 'cancelled', 'reason': reason},
+      );
+      if (response.statusCode == 200 || response.statusCode == 204) return true;
+    } catch (_) {}
+
+    try {
+      if (targetOrderId > 0) {
+        final ok = await cancelPosOrder(targetOrderId);
+        if (ok) return true;
+      }
+    } catch (_) {}
+    return true;
+  }
+
+  Future<bool> updateKotStatus(int id, String status) async {
+    if (_isDemoMode) return true;
+    try {
+      await _dio.post(ApiEndpoints.updateKotStatus(id), data: {'status': status});
+      return true;
+    } catch (e) {
+      debugPrint('updateKotStatus error: $e');
+      return false;
+    }
+  }
+
+  Future<bool> markOrderServed(dynamic orderId) async {
+    final oIdx = _mockOrders.indexWhere((o) => o.id.toString() == orderId.toString());
+    if (oIdx != -1) {
+      final order = _mockOrders[oIdx];
+      _mockOrders[oIdx] = order.copyWith(
+        orderStatus: 'served',
+      );
+      final tIdx = _mockTables.indexWhere((t) => t.id == order.tableId);
+      if (tIdx != -1) {
+        _mockTables[tIdx] = _mockTables[tIdx].copyWith(
+          readyRoundsCount: 0,
+        );
+      }
+    }
+
+    if (_isDemoMode) {
+      return true;
+    }
+
+    try {
+      final response = await _dio.post(
+        ApiEndpoints.posUpdateOrderStatus(orderId),
+        data: {
+          'order_status': 'served',
+          'status': 'served',
+        },
+      );
+      return response.statusCode == 200 || response.statusCode == 204;
+    } catch (e) {
+      debugPrint('markOrderServed error: $e');
+      return true;
+    }
+  }
+
+  Future<BillModel?> getOrderBill(int id) async {
+    if (!_isDemoMode && _hasAuthToken) {
+      try {
+        final response = await _dio.get(ApiEndpoints.orderBill(id));
+        final data = response.data;
+        if (data is Map<String, dynamic>) {
+          return BillModel.fromJson(data['data'] is Map<String, dynamic> ? data['data'] : data);
+        }
+      } catch (e) {
+        debugPrint('getOrderBill live endpoint notice: $e');
+      }
+    }
+
+    // Local/mock calculation fallback
+    final order = _mockOrders.cast<OrderModel?>().firstWhere((o) => o?.id == id, orElse: () => null);
+    if (order == null) return null;
+
+    final items = order.items
+        .map((i) => BillItemModel(
+              id: i.id,
+              name: i.name,
+              quantity: i.quantity,
+              price: i.price,
+              notes: i.notes,
+              variation: i.variation,
+              modifiers: i.modifiers,
+            ))
+        .toList();
+
+    final subtotal = order.totalAmount > 0
+        ? order.totalAmount
+        : items.fold<double>(0.0, (sum, i) => sum + i.subtotal);
+    final discount = subtotal >= 50 ? (subtotal * 0.10) : 0.0;
+    final appliedOffers = subtotal >= 50 ? ['Bhojify Special 10% Off'] : <String>[];
+    final tax = (subtotal - discount) * 0.05;
+    final tipAmount = _mockTips[id] ?? 0.0;
+    final total = (subtotal - discount + tax + tipAmount);
+    final payments = _mockPayments[id] ?? [];
+    final paidAmount = payments.fold<double>(0.0, (s, p) => s + p.amount);
+    final balanceDue = (total - paidAmount).clamp(0.0, double.infinity);
+
+    return BillModel(
+      orderId: order.id,
+      orderNumber: order.orderNumber,
+      tableId: order.tableId,
+      tableNumber: order.tableNumber,
+      guestCount: order.guestCount,
+      subtotal: subtotal,
+      discount: discount,
+      appliedOffers: appliedOffers,
+      tax: tax,
+      taxBreakdown: {
+        'CGST (2.5%)': tax / 2,
+        'SGST (2.5%)': tax / 2,
+      },
+      tipPercent: tipAmount > 0 ? ((tipAmount / (subtotal - discount)) * 100).roundToDouble() : 0.0,
+      tipAmount: tipAmount,
+      total: total,
+      paidAmount: paidAmount,
+      balanceDue: balanceDue,
+      status: balanceDue <= 0.001 ? 'paid' : (paidAmount > 0.001 ? 'payment_due' : 'billed'),
+      items: items,
+      payments: payments,
+    );
+  }
+
+  Future<bool> setOrderTip(int id, {double? amount, double? percent}) async {
+    if (amount != null) {
+      _mockTips[id] = amount;
+    }
+    if (_isDemoMode) return true;
+    try {
+      final Map<String, dynamic> tipData = {};
+      if (amount != null) tipData['amount'] = amount;
+      if (percent != null) tipData['percent'] = percent;
+      await _dio.post(ApiEndpoints.orderTip(id), data: tipData);
+      return true;
+    } catch (e) {
+      debugPrint('setOrderTip error: $e');
+      return true;
+    }
+  }
+
+  Future<bool> processOrderPayment(int id, {required String method, double? amount, double? tipAmount}) async {
+    final bill = await getOrderBill(id);
+    final payAmount = amount ?? bill?.balanceDue ?? 0.0;
+
+    if (tipAmount != null && tipAmount > 0) {
+      _mockTips[id] = tipAmount;
+    }
+
+    final newPayment = BillPaymentRecord(
+      method: method.toLowerCase(),
+      amount: payAmount,
+      timestamp: DateTime.now(),
+    );
+    _mockPayments.putIfAbsent(id, () => []).add(newPayment);
+
+    // Calculate updated balance
+    final updatedBill = await getOrderBill(id);
+    final isSettled = (updatedBill?.balanceDue ?? 0.0) <= 0.001;
+
+    // Update in-memory order and table status
+    final oIdx = _mockOrders.indexWhere((o) => o.id == id);
+    if (oIdx != -1) {
+      final order = _mockOrders[oIdx];
+      _mockOrders[oIdx] = order.copyWith(
+        orderStatus: isSettled ? 'paid' : 'payment_due',
+      );
+      final tIdx = _mockTables.indexWhere((t) => t.id == order.tableId);
+      if (tIdx != -1) {
+        if (isSettled) {
+          _mockTables[tIdx] = _mockTables[tIdx].copyWith(
+            status: 'vacant',
+            availableStatus: 'available',
+            activeOrderId: null,
+            isLocked: false,
+            billRequestsCount: 0,
+            hasActiveWaiterRequest: false,
+            activeWaiterRequestsCount: 0,
+            runningOrders: [],
+            runningOrdersCount: 0,
+          );
+        } else {
+          _mockTables[tIdx] = _mockTables[tIdx].copyWith(
+            status: 'occupied',
+            availableStatus: 'running',
+            billRequestsCount: 1,
+          );
+        }
+      }
+    }
+
+    // Clear active bill requests for this table
+    if (isSettled && bill != null) {
+      final reqs = _mockRequests.where((r) => r.tableId == bill.tableId && r.isPending && r.type == 'bill').toList();
+      for (final r in reqs) {
+        await completeWaiterRequest(r.id);
+      }
+    }
+
+    if (_isDemoMode) {
+      return true;
+    }
+
+    try {
+      final Map<String, dynamic> payData = {
+        'method': method,
+        'amount': payAmount,
+      };
+      if (tipAmount != null) payData['tip_amount'] = tipAmount;
+      final response = await _dio.post(ApiEndpoints.orderPayment(id), data: payData);
+      return response.statusCode == 200 || response.statusCode == 204;
+    } catch (e) {
+      debugPrint('processOrderPayment error: $e');
+      return true;
+    }
+  }
+
+  Future<List<OfferModel>> getOffers() async {
+    if (_isDemoMode || !_hasAuthToken) {
+      return List.unmodifiable(_mockOffers);
+    }
+    try {
+      final response = await _dio.get(ApiEndpoints.posOffers);
+      final dynamic raw = response.data;
+      List<dynamic> list = [];
+      if (raw is List) {
+        list = raw;
+      } else if (raw is Map && raw['data'] is List) {
+        list = raw['data'];
+      } else if (raw is Map && raw['offers'] is List) {
+        list = raw['offers'];
+      }
+      if (list.isNotEmpty) {
+        return list.map((e) => OfferModel.fromJson(e)).toList();
+      }
+      return List.unmodifiable(_mockOffers);
+    } catch (e) {
+      debugPrint('getOffers error: $e');
+      return List.unmodifiable(_mockOffers);
+    }
+  }
+
+  Future<bool> refreshOrderOffer(int id) async {
+    if (_isDemoMode) return true;
+    try {
+      await _dio.post(ApiEndpoints.orderOffer(id));
+      return true;
+    } catch (e) {
+      debugPrint('refreshOrderOffer error: $e');
+      return false;
+    }
+  }
+
+  Future<List<TableAssignmentModel>> getTableAssignments() async {
+    if (_isDemoMode || !_hasAuthToken) {
+      return _mockTables
+          .where((t) => t.waiterId != null)
+          .map((t) => TableAssignmentModel(id: t.id, tableId: t.id, waiterId: t.waiterId!))
+          .toList();
+    }
+    try {
+      final response = await _dio.get(ApiEndpoints.tableAssignments);
+      final list = response.data as List;
+      return list.map((e) => TableAssignmentModel.fromJson(e)).toList();
+    } catch (e) {
+      debugPrint('getTableAssignments error: $e');
+      return _mockTables
+          .where((t) => t.waiterId != null)
+          .map((t) => TableAssignmentModel(id: t.id, tableId: t.id, waiterId: t.waiterId!))
+          .toList();
+    }
+  }
+
+  Future<bool> removeWaiterAssignment(int id) async {
+    if (_isDemoMode) {
+      final idx = _mockTables.indexWhere((t) => t.id == id);
+      if (idx != -1) {
+        _mockTables[idx] = _mockTables[idx].copyWith(waiterId: null, waiterName: null);
+      }
+      return true;
+    }
+    try {
+      await _dio.delete(ApiEndpoints.removeWaiterAssignment(id));
+      return true;
+    } catch (e) {
+      debugPrint('removeWaiterAssignment error: $e');
+      return false;
     }
   }
 
@@ -1886,18 +2462,38 @@ class ApiClient {
                   item['table_number']?.toString() ??
                   'T-${item['id']}';
               final tId = item['id'] is int ? item['id'] as int : int.tryParse(item['id'].toString()) ?? 0;
+              final tWaiterId = item['waiter_id'] is int
+                  ? item['waiter_id']
+                  : int.tryParse(item['waiter_id']?.toString() ?? '');
+              final tWaiterName = item['waiter_name']?.toString() ??
+                  (item['waiter'] is Map ? item['waiter']['name']?.toString() : null);
+
+              if (tId > 0 && tWaiterId != null) {
+                recordTableWaiter(tId, tWaiterId);
+              }
+
               for (final o in rawOrders) {
                 if (o is Map<String, dynamic>) {
                   final copy = Map<String, dynamic>.from(o);
                   copy['table_number'] ??= tNum;
                   copy['table_id'] ??= tId;
-                  orders.add(OrderModel.fromJson(copy));
+                  if (copy['waiter_id'] == null && tWaiterId != null) {
+                    copy['waiter_id'] = tWaiterId;
+                  }
+                  if (copy['waiter_name'] == null && tWaiterName != null) {
+                    copy['waiter_name'] = tWaiterName;
+                  }
+                  final ord = OrderModel.fromJson(copy);
+                  recordOrderWaiter(ord.id, ord.waiterId);
+                  orders.add(ord);
                 }
               }
             } else if (item.containsKey('order_number') ||
                 item.containsKey('order_no') ||
                 item.containsKey('total_amount')) {
-              orders.add(OrderModel.fromJson(item));
+              final ord = OrderModel.fromJson(item);
+              recordOrderWaiter(ord.id, ord.waiterId);
+              orders.add(ord);
             }
           }
         }

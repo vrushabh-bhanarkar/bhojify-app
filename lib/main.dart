@@ -11,6 +11,7 @@ import 'providers/pos_menu_provider.dart';
 import 'providers/settings_provider.dart';
 import 'providers/tables_provider.dart';
 import 'providers/waiter_requests_provider.dart';
+import 'providers/live_operations_provider.dart';
 import 'views/auth/login_screen.dart';
 import 'views/dashboard/waiter_dashboard_screen.dart';
 import 'views/splash/splash_screen.dart';
@@ -63,6 +64,7 @@ class _PosWaiterAppState extends State<PosWaiterApp> {
         ChangeNotifierProvider(create: (_) => TablesProvider()),
         ChangeNotifierProvider(create: (_) => PosMenuProvider()),
         ChangeNotifierProvider(create: (_) => SettingsProvider()),
+        ChangeNotifierProvider(create: (_) => LiveOperationsProvider()),
       ],
       child: Consumer2<AuthProvider, SettingsProvider>(
         builder: (context, auth, settings, _) {

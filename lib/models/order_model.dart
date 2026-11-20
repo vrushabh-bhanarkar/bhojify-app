@@ -4,6 +4,8 @@ class OrderItemModel {
   final int quantity;
   final double price;
   final String? notes;
+  final String? variation;
+  final List<String> modifiers;
 
   const OrderItemModel({
     required this.id,
@@ -11,6 +13,8 @@ class OrderItemModel {
     required this.quantity,
     required this.price,
     this.notes,
+    this.variation,
+    this.modifiers = const [],
   });
 
   double get subtotal => price * quantity;
@@ -24,6 +28,22 @@ class OrderItemModel {
     }
     if (itemName.isEmpty) itemName = 'Item';
 
+    List<String> mods = [];
+    if (json['modifiers'] is List) {
+      mods = (json['modifiers'] as List).map((m) {
+        if (m is Map) return m['name']?.toString() ?? '';
+        return m.toString();
+      }).where((s) => s.isNotEmpty).toList();
+    }
+
+    String? varName = json['variation']?.toString() ??
+        json['variant']?.toString() ??
+        json['variant_name']?.toString();
+    if (json['variation'] is Map) {
+      varName = json['variation']['name']?.toString() ??
+          json['variation']['variant_name']?.toString();
+    }
+
     return OrderItemModel(
       id: json['id'] is int ? json['id'] : int.tryParse(json['id'].toString()) ?? 0,
       name: itemName,
@@ -34,6 +54,8 @@ class OrderItemModel {
           ? (json['price'] as num).toDouble()
           : double.tryParse(json['price']?.toString() ?? '0') ?? 0.0,
       notes: json['notes']?.toString() ?? json['note']?.toString(),
+      variation: varName,
+      modifiers: mods,
     );
   }
 
@@ -44,6 +66,8 @@ class OrderItemModel {
       'quantity': quantity,
       'price': price,
       'notes': notes,
+      if (variation != null) 'variation': variation,
+      if (modifiers.isNotEmpty) 'modifiers': modifiers,
     };
   }
 }
@@ -96,9 +120,29 @@ class OrderModel {
   bool get isPendingAcceptance => waiterResponse.toLowerCase() == 'pending';
   bool get isAccepted => waiterResponse.toLowerCase() == 'accepted';
   bool get isDeclined => waiterResponse.toLowerCase() == 'declined';
-  bool get isReadyToServe => orderStatus.toLowerCase() == 'ready_to_serve';
-  bool get isPreparing => orderStatus.toLowerCase() == 'preparing';
-  bool get isCompleted => orderStatus.toLowerCase() == 'completed' || orderStatus.toLowerCase() == 'served';
+  bool get isReadyToServe =>
+      orderStatus.toLowerCase() == 'ready_to_serve' ||
+      orderStatus.toLowerCase() == 'ready' ||
+      orderStatus.toLowerCase() == 'food_ready' ||
+      orderStatus.toLowerCase() == 'food ready';
+  bool get isWaitingConfirmation =>
+      orderStatus.toLowerCase() == 'waiting_for_confirmation' ||
+      orderStatus.toLowerCase() == 'waiting confirmation' ||
+      orderStatus.toLowerCase() == 'new_order';
+  bool get isPreparing =>
+      orderStatus.toLowerCase() == 'preparing' ||
+      orderStatus.toLowerCase() == 'in_kitchen' ||
+      orderStatus.toLowerCase() == 'in kitchen';
+  bool get isBilled =>
+      orderStatus.toLowerCase() == 'billed' ||
+      orderStatus.toLowerCase() == 'payment_due' ||
+      orderStatus.toLowerCase() == 'bill_requested';
+  bool get isPaid => orderStatus.toLowerCase() == 'paid';
+  bool get isServed => orderStatus.toLowerCase() == 'served';
+  bool get isCompleted =>
+      orderStatus.toLowerCase() == 'completed' ||
+      orderStatus.toLowerCase() == 'served' ||
+      orderStatus.toLowerCase() == 'paid';
 
   factory OrderModel.fromJson(Map<String, dynamic> json) {
     DateTime parseDate(dynamic val) {

@@ -1,0 +1,321 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import '../core/api/api_client.dart';
+import '../core/services/audio_service.dart';
+import '../core/services/storage_service.dart';
+import '../models/notification_summary_model.dart';
+
+enum LiveOpType { foodReady, needsConfirmation, callWaiter, requestBill }
+
+class LiveOpNotification {
+  final String id;
+  final LiveOpType type;
+  final String title;
+  final String subtitle;
+  final String tableCode;
+  final int? tableId;
+  final int? orderId;
+  final int? kotId;
+  final DateTime timestamp;
+  bool isRead;
+  bool isCompleted;
+
+  LiveOpNotification({
+    required this.id,
+    required this.type,
+    required this.title,
+    required this.subtitle,
+    required this.tableCode,
+    this.tableId,
+    this.orderId,
+    this.kotId,
+    DateTime? timestamp,
+    this.isRead = false,
+    this.isCompleted = false,
+  }) : timestamp = timestamp ?? DateTime.now();
+}
+
+class LiveOperationsProvider extends ChangeNotifier {
+  final ApiClient _api = ApiClient();
+  final AudioService _audio = AudioService();
+  final StorageService _storage = StorageService.instance;
+
+  NotificationSummaryModel? _summary;
+  bool _isLoading = false;
+  Timer? _pollingTimer;
+
+  final Set<int> _notifiedReadyKotIds = {};
+  final Set<int> _notifiedConfirmationKotIds = {};
+  final List<LiveOpNotification> _notifications = [];
+
+  void Function(ReadyToServeItem item)? onFoodReady;
+  void Function(NeedsConfirmationItem item)? onNeedsConfirmation;
+  void Function(String message, String type)? onBannerAlert;
+
+  NotificationSummaryModel? get summary => _summary;
+  bool get isLoading => _isLoading;
+  List<LiveOpNotification> get notifications => List.unmodifiable(_notifications);
+
+  int get totalOperationsCount => readyToServeCount + needsConfirmationCount + callWaiterCount + requestBillCount;
+  int get readyToServeCount => readyToServeList.length;
+  int get needsConfirmationCount => needsConfirmationList.length;
+  int get callWaiterCount => _summary?.callWaiterCount ?? 0;
+  int get requestBillCount => _summary?.requestBillCount ?? 0;
+  int get unreadNotificationsCount => _notifications.where((n) => !n.isRead && !n.isCompleted).length;
+
+  List<ReadyToServeItem> get readyToServeList {
+    final raw = _summary?.readyToServe ?? [];
+    final myWaiterId = _storage.waiterUser?.id;
+    if (myWaiterId == null) return raw;
+    return raw
+        .where((item) => ApiClient.isOrderBelongingToWaiter(
+              item.orderId,
+              myWaiterId,
+              tableId: item.tableId,
+              allowUnassigned: false,
+            ))
+        .toList();
+  }
+
+  List<NeedsConfirmationItem> get needsConfirmationList {
+    final raw = _summary?.needsConfirmation ?? [];
+    final myWaiterId = _storage.waiterUser?.id;
+    if (myWaiterId == null) return raw;
+    return raw
+        .where((item) => ApiClient.isOrderBelongingToWaiter(
+              item.orderId,
+              myWaiterId,
+              tableId: item.tableId,
+              allowUnassigned: true,
+            ))
+        .toList();
+  }
+
+  bool get _canFetch =>
+      _storage.isDemoMode ||
+      (_storage.waiterUser != null &&
+          _storage.token != null &&
+          _storage.token!.isNotEmpty &&
+          _storage.token != 'offline-fallback-token');
+
+  LiveOperationsProvider({bool autoLoad = true}) {
+    if (autoLoad && _canFetch) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        startPolling();
+      });
+    }
+  }
+
+  void startPolling() {
+    _pollingTimer?.cancel();
+    fetchSummary(isSilent: false);
+
+    final interval = _storage.pollIntervalSeconds.clamp(4, 30);
+    _pollingTimer = Timer.periodic(Duration(seconds: interval), (_) {
+      if (!_canFetch) {
+        stopPolling();
+        return;
+      }
+      fetchSummary(isSilent: true);
+    });
+  }
+
+  void stopPolling() {
+    _pollingTimer?.cancel();
+    _pollingTimer = null;
+  }
+
+  void onLogout() {
+    stopPolling();
+    _summary = null;
+    _notifiedReadyKotIds.clear();
+    _notifiedConfirmationKotIds.clear();
+    _notifications.clear();
+    notifyListeners();
+  }
+
+  Future<void> fetchSummary({bool isSilent = false}) async {
+    if (!_canFetch) return;
+
+    if (!isSilent) {
+      _isLoading = true;
+      notifyListeners();
+    }
+
+    try {
+      final res = await _api.getNotificationsSummary();
+      if (res != null) {
+        _summary = res;
+        final myWaiterId = _storage.waiterUser?.id;
+
+        // 1. Detect New Ready-to-Serve Food Items (filtered for this waiter)
+        for (final item in res.readyToServe) {
+          final isForMe = ApiClient.isOrderBelongingToWaiter(
+            item.orderId,
+            myWaiterId,
+            tableId: item.tableId,
+            allowUnassigned: false,
+          );
+          if (!isForMe) continue;
+
+          if (!_notifiedReadyKotIds.contains(item.kotId)) {
+            _notifiedReadyKotIds.add(item.kotId);
+
+            // Add to persistent notifications list
+            _notifications.insert(
+              0,
+              LiveOpNotification(
+                id: 'ready_${item.kotId}',
+                type: LiveOpType.foodReady,
+                title: '🍲 Food Ready: Table ${item.tableCode}',
+                subtitle: 'KOT #${item.kotId} • Ready for service',
+                tableCode: item.tableCode,
+                tableId: item.tableId,
+                orderId: item.orderId,
+                kotId: item.kotId,
+              ),
+            );
+
+            // Trigger alerts
+            _audio.playBell();
+            _audio.vibrateOrderAlert();
+            onFoodReady?.call(item);
+          }
+        }
+
+        // Clean up resolved ready KOTs
+        final activeReadyKotIds = res.readyToServe.map((e) => e.kotId).toSet();
+        _notifiedReadyKotIds.removeWhere((id) => !activeReadyKotIds.contains(id));
+        for (final notif in _notifications) {
+          if (notif.type == LiveOpType.foodReady && notif.kotId != null && !activeReadyKotIds.contains(notif.kotId)) {
+            notif.isCompleted = true;
+          }
+        }
+
+        // 2. Detect New Needs-Confirmation Orders (filtered for this waiter)
+        for (final item in res.needsConfirmation) {
+          final isForMe = ApiClient.isOrderBelongingToWaiter(
+            item.orderId,
+            myWaiterId,
+            tableId: item.tableId,
+            allowUnassigned: true,
+          );
+          if (!isForMe) continue;
+
+          if (!_notifiedConfirmationKotIds.contains(item.kotId)) {
+            _notifiedConfirmationKotIds.add(item.kotId);
+
+            _notifications.insert(
+              0,
+              LiveOpNotification(
+                id: 'conf_${item.kotId}',
+                type: LiveOpType.needsConfirmation,
+                title: '⚡ New Order Round: Table ${item.tableCode}',
+                subtitle: 'KOT #${item.kotId} • Waiting for waiter confirmation',
+                tableCode: item.tableCode,
+                tableId: item.tableId,
+                orderId: item.orderId,
+                kotId: item.kotId,
+              ),
+            );
+
+            _audio.playOrderAlert();
+            onNeedsConfirmation?.call(item);
+          }
+        }
+
+        final activeConfKotIds = res.needsConfirmation.map((e) => e.kotId).toSet();
+        _notifiedConfirmationKotIds.removeWhere((id) => !activeConfKotIds.contains(id));
+        for (final notif in _notifications) {
+          if (notif.type == LiveOpType.needsConfirmation && notif.kotId != null && !activeConfKotIds.contains(notif.kotId)) {
+            notif.isCompleted = true;
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint('LiveOperationsProvider fetchSummary error: $e');
+    } finally {
+      if (!isSilent) {
+        _isLoading = false;
+      }
+      notifyListeners();
+    }
+  }
+
+  /// Mark ready food as served (updates both KOT and Order on backend)
+  Future<bool> markServed({required int kotId, required int orderId}) async {
+    try {
+      final kotOk = await _api.updateKotStatus(kotId, 'served');
+      final ordOk = await _api.markOrderServed(orderId);
+
+      _audio.playSuccess();
+
+      // Mark matching notification as completed
+      for (final n in _notifications) {
+        if (n.kotId == kotId || n.orderId == orderId) {
+          n.isCompleted = true;
+          n.isRead = true;
+        }
+      }
+
+      // Immediately refresh summary to sync counts
+      await fetchSummary(isSilent: true);
+      return kotOk || ordOk;
+    } catch (e) {
+      debugPrint('LiveOperationsProvider markServed error: $e');
+      return false;
+    }
+  }
+
+  /// Confirm guest KOT round directly
+  Future<bool> confirmKot(int kotId) async {
+    try {
+      final ok = await _api.confirmKot(kotId);
+      if (ok) {
+        _audio.playSuccess();
+        for (final n in _notifications) {
+          if (n.kotId == kotId) {
+            n.isCompleted = true;
+            n.isRead = true;
+          }
+        }
+        await fetchSummary(isSilent: true);
+      }
+      return ok;
+    } catch (e) {
+      debugPrint('LiveOperationsProvider confirmKot error: $e');
+      return false;
+    }
+  }
+
+  void markNotificationRead(String id) {
+    final idx = _notifications.indexWhere((n) => n.id == id);
+    if (idx != -1) {
+      _notifications[idx].isRead = true;
+      notifyListeners();
+    }
+  }
+
+  void markAllRead() {
+    for (final n in _notifications) {
+      n.isRead = true;
+    }
+    notifyListeners();
+  }
+
+  void clearNotification(String id) {
+    _notifications.removeWhere((n) => n.id == id);
+    notifyListeners();
+  }
+
+  void clearAllCompleted() {
+    _notifications.removeWhere((n) => n.isCompleted);
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    stopPolling();
+    super.dispose();
+  }
+}

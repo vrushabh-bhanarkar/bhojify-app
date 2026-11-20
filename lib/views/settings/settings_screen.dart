@@ -430,13 +430,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           SizedBox(
                             width: double.infinity,
                             child: OutlinedButton.icon(
+                              onPressed: () => settings.testVibration(),
+                              icon: const Icon(Icons.vibration, size: 16),
+                              label: const Text('Test Vibration'),
+                              style: OutlinedButton.styleFrom(
+                                side: BorderSide(color: context.cardBorderColor),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton.icon(
                               onPressed: () {
                                 settings.testAudio();
+                                settings.testVibration();
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
                                     duration: const Duration(seconds: 5),
                                     behavior: SnackBarBehavior.floating,
-                                    margin: const EdgeInsets.all(16),
+                                    width: 380,
                                     backgroundColor: context.surfaceColor,
                                     elevation: 8,
                                     shape: RoundedRectangleBorder(
@@ -618,7 +632,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         controller: _urlController,
                         decoration: InputDecoration(
                           labelText: 'Restaurant Server Base URL',
-                          hintText: 'https://resteraunt.n2nhostings.com',
+                          hintText: 'https://bhojify.45-129-86-101.nip.io/restaurant/terrace-tales',
                           suffixIcon: IconButton(
                             icon: Icon(
                               Icons.check,
@@ -643,12 +657,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               size: 14,
                               color: isDark ? AppColors.brandBase : AppColors.brandPrimary,
                             ),
-                            label: const Text('Reset to resteraunt.n2nhostings.com', style: TextStyle(fontSize: 11)),
+                            label: const Text('Reset to Bhojify Server', style: TextStyle(fontSize: 11)),
                             backgroundColor: context.surfaceColor,
                             side: BorderSide(color: context.cardBorderColor),
                             onPressed: () {
-                              _urlController.text = 'https://resteraunt.n2nhostings.com';
-                              context.read<AuthProvider>().updateBaseUrl('https://resteraunt.n2nhostings.com');
+                              _urlController.text = 'https://bhojify.45-129-86-101.nip.io/restaurant/terrace-tales';
+                              context.read<AuthProvider>().updateBaseUrl('https://bhojify.45-129-86-101.nip.io/restaurant/terrace-tales');
                             },
                           ),
                         ],

@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/services/storage_service.dart';
 import '../../models/order_model.dart';
+import '../../providers/tables_provider.dart';
 import '../../widgets/status_chip.dart';
+import 'bill_screen.dart';
 
 class OrderDetailsDialog extends StatelessWidget {
   final OrderModel order;
@@ -249,19 +252,66 @@ class OrderDetailsDialog extends StatelessWidget {
               ] else ...[
                 SizedBox(
                   width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: () {
-                      Navigator.pop(context);
-                      if (onReassign != null) onReassign!();
-                    },
-                    icon: Icon(order.waiterName != null ? Icons.swap_horiz : Icons.person_add_alt_1, size: 16),
-                    label: Text(order.waiterName != null ? 'Reassign Waiter' : 'Assign Waiter'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: isDark ? AppColors.brandBase : AppColors.brandPrimary,
-                      side: BorderSide(color: context.cardBorderColor),
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
+                  child: Column(
+                    children: [
+                      if (order.isReadyToServe) ...[
+                        ElevatedButton.icon(
+                          onPressed: () async {
+                            Navigator.pop(context);
+                            final ok = await context.read<TablesProvider>().markOrderServed(order.id);
+                            if (context.mounted && ok) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text('✅ ${order.orderNumber} marked as served!'),
+                                  backgroundColor: const Color(0xFF059669),
+                                ),
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.check_circle_outline, size: 16),
+                          label: const Text('Mark Food as Served'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF0D9488),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          Navigator.pop(context);
+                          if (onReassign != null) onReassign!();
+                        },
+                        icon: Icon(order.waiterName != null ? Icons.swap_horiz : Icons.person_add_alt_1, size: 16),
+                        label: Text(order.waiterName != null ? 'Reassign Waiter' : 'Assign Waiter'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: isDark ? AppColors.brandBase : AppColors.brandPrimary,
+                          side: BorderSide(color: context.cardBorderColor),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      ElevatedButton.icon(
+                        onPressed: () {
+                          Navigator.pop(context);
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (_) => BillScreen(orderId: order.id)),
+                          );
+                        },
+                        icon: const Icon(Icons.receipt_long, size: 16),
+                        label: const Text('Settle Bill / View Bill'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.blueAccent,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],

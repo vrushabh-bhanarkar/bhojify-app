@@ -23,6 +23,9 @@ class DiningTableModel {
   final String? lockedAt;
   final bool hasActiveWaiterRequest;
   final int activeWaiterRequestsCount;
+  final int billRequestsCount;
+  final int pendingConfirmationsCount;
+  final int readyRoundsCount;
   final bool isReservationActive;
   final List<dynamic> runningOrders;
   final int runningOrdersCount;
@@ -53,6 +56,9 @@ class DiningTableModel {
     this.lockedAt,
     this.hasActiveWaiterRequest = false,
     this.activeWaiterRequestsCount = 0,
+    this.billRequestsCount = 0,
+    this.pendingConfirmationsCount = 0,
+    this.readyRoundsCount = 0,
     this.isReservationActive = false,
     this.runningOrders = const [],
     this.runningOrdersCount = 0,
@@ -90,6 +96,32 @@ class DiningTableModel {
       availableStatus == 'reserved' ||
       status == 'reserved' ||
       isReservationActive;
+
+  bool isAssignedTo(int? wid) => wid != null && (waiterId == wid || backupWaiterId == wid);
+
+  bool get hasNewOrder =>
+      pendingConfirmationsCount > 0 ||
+      runningOrders.any((o) =>
+          o is Map &&
+          ['waiting_for_confirmation', 'waiting confirmation', 'new_order', 'placed'].contains(o['status']?.toString().toLowerCase())) ||
+      (activeOrder != null &&
+          ['waiting_for_confirmation', 'waiting confirmation', 'new_order', 'placed'].contains(activeOrder!['status']?.toString().toLowerCase()));
+
+  bool get hasReadyFood =>
+      readyRoundsCount > 0 ||
+      runningOrders.any((o) =>
+          o is Map &&
+          ['ready', 'food_ready', 'food ready', 'ready_to_serve', 'ready to serve'].contains(o['status']?.toString().toLowerCase())) ||
+      (activeOrder != null &&
+          ['ready', 'food_ready', 'food ready', 'ready_to_serve', 'ready to serve'].contains(activeOrder!['status']?.toString().toLowerCase()));
+
+  bool get hasBillRequested =>
+      billRequestsCount > 0 ||
+      runningOrders.any((o) =>
+          o is Map &&
+          ['billed', 'payment_due', 'bill_requested'].contains(o['status']?.toString().toLowerCase())) ||
+      (activeOrder != null &&
+          ['billed', 'payment_due', 'bill_requested'].contains(activeOrder!['status']?.toString().toLowerCase()));
 
   factory DiningTableModel.fromJson(Map<String, dynamic> json) {
     // Extract lock info
@@ -229,6 +261,44 @@ class DiningTableModel {
         ? json['active_waiter_requests_count'] as int
         : int.tryParse(json['active_waiter_requests_count']?.toString() ?? '') ?? (hasReq ? 1 : 0);
 
+    int billRequestsCount = json['bill_requests_count'] is int
+        ? json['bill_requests_count'] as int
+        : json['has_pending_bill_request'] == true || json['bill_requested'] == true
+            ? 1
+            : int.tryParse(json['bill_requests_count']?.toString() ?? '') ?? 0;
+
+    int pendingConfirmationsCount = json['pending_confirmation_count'] is int
+        ? json['pending_confirmation_count'] as int
+        : json['pending_confirmations_count'] is int
+            ? json['pending_confirmations_count'] as int
+            : int.tryParse(json['pending_confirmation_count']?.toString() ??
+                json['pending_confirmations_count']?.toString() ??
+                '') ?? 0;
+
+    int readyRoundsCount = json['ready_to_serve_count'] is int
+        ? json['ready_to_serve_count'] as int
+        : json['ready_rounds_count'] is int
+            ? json['ready_rounds_count'] as int
+            : int.tryParse(json['ready_to_serve_count']?.toString() ??
+                json['ready_rounds_count']?.toString() ??
+                '') ?? 0;
+
+    for (final ro in running) {
+      if (ro is Map) {
+        final st = ro['status']?.toString().toLowerCase() ?? '';
+        final ost = ro['order_status']?.toString().toLowerCase() ?? '';
+        if (st == 'waiting_for_confirmation' || ost == 'waiting_for_confirmation' || st == 'new_order') {
+          pendingConfirmationsCount++;
+        }
+        if (st == 'ready' || st == 'food_ready' || ost == 'food_ready' || st == 'ready_to_serve') {
+          readyRoundsCount++;
+        }
+        if (st == 'billed' || st == 'payment_due' || st == 'bill_requested') {
+          billRequestsCount++;
+        }
+      }
+    }
+
     return DiningTableModel(
       id: json['id'] is int ? json['id'] : int.tryParse(json['id'].toString()) ?? 0,
       tableNumber: rawCode,
@@ -259,6 +329,9 @@ class DiningTableModel {
       lockedAt: lockedAtTime,
       hasActiveWaiterRequest: hasReq,
       activeWaiterRequestsCount: reqCount,
+      billRequestsCount: billRequestsCount,
+      pendingConfirmationsCount: pendingConfirmationsCount,
+      readyRoundsCount: readyRoundsCount,
       isReservationActive: json['is_reservation_active'] == true,
       runningOrders: running,
       runningOrdersCount: runningCount,
@@ -292,6 +365,9 @@ class DiningTableModel {
       'locked_at': lockedAt,
       'has_active_waiter_request': hasActiveWaiterRequest,
       'active_waiter_requests_count': activeWaiterRequestsCount,
+      'bill_requests_count': billRequestsCount,
+      'pending_confirmations_count': pendingConfirmationsCount,
+      'ready_rounds_count': readyRoundsCount,
       'is_reservation_active': isReservationActive,
       'running_orders': runningOrders,
       'running_orders_count': runningOrdersCount,
@@ -324,6 +400,9 @@ class DiningTableModel {
     String? lockedAt,
     bool? hasActiveWaiterRequest,
     int? activeWaiterRequestsCount,
+    int? billRequestsCount,
+    int? pendingConfirmationsCount,
+    int? readyRoundsCount,
     bool? isReservationActive,
     List<dynamic>? runningOrders,
     int? runningOrdersCount,
@@ -354,6 +433,9 @@ class DiningTableModel {
       lockedAt: lockedAt ?? this.lockedAt,
       hasActiveWaiterRequest: hasActiveWaiterRequest ?? this.hasActiveWaiterRequest,
       activeWaiterRequestsCount: activeWaiterRequestsCount ?? this.activeWaiterRequestsCount,
+      billRequestsCount: billRequestsCount ?? this.billRequestsCount,
+      pendingConfirmationsCount: pendingConfirmationsCount ?? this.pendingConfirmationsCount,
+      readyRoundsCount: readyRoundsCount ?? this.readyRoundsCount,
       isReservationActive: isReservationActive ?? this.isReservationActive,
       runningOrders: runningOrders ?? this.runningOrders,
       runningOrdersCount: runningOrdersCount ?? this.runningOrdersCount,

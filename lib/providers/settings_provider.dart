@@ -92,6 +92,9 @@ class SettingsProvider extends ChangeNotifier {
   Future<void> toggleVibration(bool enable) async {
     _isVibrationEnabled = enable;
     await _storage.setVibrationEnabled(enable);
+    if (enable) {
+      _audio.vibrateWaiterRequest();
+    }
     notifyListeners();
   }
 
@@ -113,6 +116,10 @@ class SettingsProvider extends ChangeNotifier {
 
   void testOrderAlert() {
     _audio.playOrderAlert();
+  }
+
+  void testVibration() {
+    _audio.vibrateWaiterRequest();
   }
 
   Future<void> syncOfflineOrders() async {
@@ -144,9 +151,18 @@ class SettingsProvider extends ChangeNotifier {
 
     try {
       final token = StorageService.instance.token;
+      String testBaseUrl = url.trim();
+      try {
+        final uri = Uri.parse(testBaseUrl);
+        if (uri.hasScheme && uri.host.isNotEmpty) {
+          final portPart = uri.hasPort ? ':${uri.port}' : '';
+          testBaseUrl = '${uri.scheme}://${uri.host}$portPart';
+        }
+      } catch (_) {}
+
       final testDio = Dio(
         BaseOptions(
-          baseUrl: url,
+          baseUrl: testBaseUrl,
           connectTimeout: const Duration(seconds: 4),
           receiveTimeout: const Duration(seconds: 4),
           headers: {

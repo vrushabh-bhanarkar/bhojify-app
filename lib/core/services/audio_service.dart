@@ -8,10 +8,13 @@ class AudioService {
   factory AudioService() => _instance;
   AudioService._internal();
 
+  static bool disableForTesting = false;
+
   AudioPlayer? _player;
   bool _isInitialized = false;
 
   AudioPlayer? get player {
+    if (disableForTesting) return null;
     if (_player == null) {
       try {
         _player = AudioPlayer();
@@ -23,7 +26,7 @@ class AudioService {
   }
 
   Future<void> init() async {
-    if (_isInitialized) return;
+    if (disableForTesting || _isInitialized) return;
     try {
       await player?.setReleaseMode(ReleaseMode.stop);
       _isInitialized = true;
@@ -32,16 +35,51 @@ class AudioService {
     }
   }
 
-  Future<void> playBell() async {
+  /// Distinctive vibration alert pattern for incoming waiter requests (Customer Calling)
+  Future<void> vibrateWaiterRequest() async {
+    if (disableForTesting) return;
     final storage = StorageService.instance;
+    if (!storage.isVibrationEnabled) return;
+
+    try {
+      // Alert vibration pattern: vibrate - brief pause - vibrate - brief pause - vibrate
+      await HapticFeedback.vibrate();
+      await Future.delayed(const Duration(milliseconds: 250));
+      await HapticFeedback.vibrate();
+      await Future.delayed(const Duration(milliseconds: 250));
+      await HapticFeedback.vibrate();
+    } catch (e) {
+      debugPrint('Error triggering waiter request vibration: $e');
+    }
+  }
+
+  /// Vibration for order alerts
+  Future<void> vibrateOrderAlert() async {
+    if (disableForTesting) return;
+    final storage = StorageService.instance;
+    if (!storage.isVibrationEnabled) return;
+
+    try {
+      await HapticFeedback.vibrate();
+      await Future.delayed(const Duration(milliseconds: 200));
+      await HapticFeedback.vibrate();
+    } catch (e) {
+      debugPrint('Error triggering order alert vibration: $e');
+    }
+  }
+
+  Future<void> playBell() async {
+    if (disableForTesting) return;
+    final storage = StorageService.instance;
+
+    // Trigger vibration independently of sound setting if vibration is enabled
+    if (storage.isVibrationEnabled) {
+      vibrateWaiterRequest();
+    }
+
     if (!storage.isSoundEnabled) return;
 
     try {
-      if (storage.isVibrationEnabled) {
-        try {
-          HapticFeedback.heavyImpact();
-        } catch (_) {}
-      }
       final p = player;
       if (p != null) {
         await p.setVolume(storage.soundVolume);
@@ -54,15 +92,17 @@ class AudioService {
   }
 
   Future<void> playOrderAlert() async {
+    if (disableForTesting) return;
     final storage = StorageService.instance;
+
+    // Trigger vibration independently of sound setting if vibration is enabled
+    if (storage.isVibrationEnabled) {
+      vibrateOrderAlert();
+    }
+
     if (!storage.isSoundEnabled) return;
 
     try {
-      if (storage.isVibrationEnabled) {
-        try {
-          HapticFeedback.mediumImpact();
-        } catch (_) {}
-      }
       final p = player;
       if (p != null) {
         await p.setVolume(storage.soundVolume);
@@ -75,15 +115,18 @@ class AudioService {
   }
 
   Future<void> playSuccess() async {
+    if (disableForTesting) return;
     final storage = StorageService.instance;
+
+    if (storage.isVibrationEnabled) {
+      try {
+        await HapticFeedback.lightImpact();
+      } catch (_) {}
+    }
+
     if (!storage.isSoundEnabled) return;
 
     try {
-      if (storage.isVibrationEnabled) {
-        try {
-          HapticFeedback.lightImpact();
-        } catch (_) {}
-      }
       final p = player;
       if (p != null) {
         await p.setVolume(storage.soundVolume);

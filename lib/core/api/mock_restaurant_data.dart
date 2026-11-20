@@ -79,6 +79,7 @@ class MockRestaurantData {
         backupWaiterName: 'Elena Rostova',
         activeOrderId: 102,
         activeWaiterRequestId: 501,
+        pendingConfirmationsCount: 1,
       ),
       const DiningTableModel(
         id: 3,
@@ -103,6 +104,8 @@ class MockRestaurantData {
         backupWaiterName: 'Marco Rossi',
         activeOrderId: 103,
         activeWaiterRequestId: 502,
+        readyRoundsCount: 1,
+        billRequestsCount: 1,
       ),
       const DiningTableModel(
         id: 5,
@@ -413,7 +416,7 @@ class MockRestaurantData {
       branch: {
         'id': 1,
         'name': 'RestPOS Downtown Central',
-        'address': 'https://resteraunt.n2nhostings.com',
+        'address': 'https://bhojify.45-129-87-65.nip.io/restaurant/terrace-tales',
         'phone': '+1 (555) 987-6543',
         'currency': '\$',
         'tax_percent': 8.5,

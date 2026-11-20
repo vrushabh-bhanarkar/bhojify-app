@@ -5,6 +5,7 @@ import '../core/services/storage_service.dart';
 import '../models/menu_item_model.dart';
 import '../models/table_model.dart';
 import '../models/order_model.dart';
+import '../models/offer_model.dart';
 
 class PosMenuProvider extends ChangeNotifier {
   final ApiClient _api = ApiClient();
@@ -16,6 +17,7 @@ class PosMenuProvider extends ChangeNotifier {
 
   List<CategoryModel> _categories = [];
   List<MenuItemModel> _menuItems = [];
+  List<OfferModel> _offers = [];
   bool _isLoading = false;
 
   int? _selectedCategoryId;
@@ -57,6 +59,7 @@ class PosMenuProvider extends ChangeNotifier {
   int? get selectedMenuId => _selectedMenuId;
   List<CategoryModel> get categories => _categories;
   List<MenuItemModel> get menuItems => _menuItems;
+  List<OfferModel> get offers => _offers;
   bool get isLoading => _isLoading;
   bool get isSubmitting => _isSubmitting;
   int? get selectedCategoryId => _selectedCategoryId;
@@ -258,6 +261,9 @@ class PosMenuProvider extends ChangeNotifier {
 
       // 3. Fetch items
       _menuItems = await _api.getPosItems(menuId: _selectedMenuId);
+      
+      // 4. Fetch offers
+      _offers = await _api.getOffers();
     } catch (e) {
       debugPrint('Error loading POS menu: $e');
     } finally {

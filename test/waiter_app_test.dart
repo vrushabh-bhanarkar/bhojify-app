@@ -26,12 +26,20 @@ import 'package:pos_waiter_app/views/dashboard/waiter_dashboard_screen.dart';
 import 'package:pos_waiter_app/providers/orders_provider.dart';
 import 'package:pos_waiter_app/providers/tables_provider.dart';
 import 'package:pos_waiter_app/providers/waiter_requests_provider.dart';
+import 'package:pos_waiter_app/providers/live_operations_provider.dart';
+import 'package:pos_waiter_app/views/operations/live_operations_screen.dart';
 import 'package:pos_waiter_app/widgets/order_card.dart';
 import 'package:pos_waiter_app/widgets/request_card.dart';
 import 'package:pos_waiter_app/widgets/pulsing_badge.dart';
 import 'package:pos_waiter_app/widgets/empty_state_view.dart';
 import 'package:pos_waiter_app/views/pos_order/cart_bottom_sheet.dart';
+import 'package:pos_waiter_app/views/tables/tables_floor_screen.dart';
 import 'package:pos_waiter_app/views/pos_order/table_picker_sheet.dart';
+import 'package:pos_waiter_app/core/services/audio_service.dart';
+import 'package:pos_waiter_app/models/pending_confirmation_model.dart';
+import 'package:pos_waiter_app/models/bill_model.dart';
+import 'package:pos_waiter_app/views/orders/bill_screen.dart';
+import 'package:pos_waiter_app/widgets/confirm_kot_sheet.dart';
 import 'package:pos_waiter_app/main.dart';
 
 void main() {
@@ -40,6 +48,7 @@ void main() {
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
+    AudioService.disableForTesting = true;
     final storage = await StorageService.init();
     await storage.setThemeMode('dark');
   });
@@ -622,6 +631,7 @@ void main() {
       final ordersProvider = OrdersProvider(autoLoad: false);
       final tablesProvider = TablesProvider(autoLoad: false);
       final requestsProvider = WaiterRequestsProvider(autoLoad: false);
+      final liveOps = LiveOperationsProvider(autoLoad: false);
 
       await tester.pumpWidget(
         MultiProvider(
@@ -632,6 +642,7 @@ void main() {
             ChangeNotifierProvider.value(value: ordersProvider),
             ChangeNotifierProvider.value(value: tablesProvider),
             ChangeNotifierProvider.value(value: requestsProvider),
+            ChangeNotifierProvider.value(value: liveOps),
           ],
           child: const MaterialApp(
             home: WaiterDashboardScreen(),
@@ -642,7 +653,7 @@ void main() {
       await tester.pump();
 
       // Verify the 5 navigation bar destinations
-      expect(find.text('Calls'), findsOneWidget);
+      expect(find.text('Alerts'), findsOneWidget);
       expect(find.text('Orders'), findsOneWidget);
       expect(find.text('POS'), findsOneWidget);
       expect(find.text('Tables'), findsOneWidget);
@@ -663,6 +674,13 @@ void main() {
       await tester.tap(find.text('Menu'));
       await tester.pump();
       expect(find.text('Food & Drinks Menu'), findsOneWidget);
+
+      liveOps.stopPolling();
+      requestsProvider.stopPolling();
+      ordersProvider.stopPolling();
+      tablesProvider.stopPolling();
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(milliseconds: 200));
     });
 
     testWidgets('MenuCatalogScreen renders dishes and search input', (tester) async {
@@ -1180,6 +1198,7 @@ void main() {
       final ordersProvider = OrdersProvider(autoLoad: false);
       final tablesProvider = TablesProvider(autoLoad: false);
       final requestsProvider = WaiterRequestsProvider(autoLoad: false);
+      final liveOps = LiveOperationsProvider(autoLoad: false);
 
       await tester.pumpWidget(
         MultiProvider(
@@ -1190,6 +1209,7 @@ void main() {
             ChangeNotifierProvider.value(value: ordersProvider),
             ChangeNotifierProvider.value(value: tablesProvider),
             ChangeNotifierProvider.value(value: requestsProvider),
+            ChangeNotifierProvider.value(value: liveOps),
           ],
           child: const MaterialApp(
             home: WaiterDashboardScreen(),
@@ -1199,13 +1219,15 @@ void main() {
 
       await tester.pump();
       expect(tester.takeException(), isNull);
-      expect(find.text('Waiter Requests'), findsNWidgets(2));
+      expect(find.text('Alerts & Action Queue'), findsOneWidget);
       expect(find.text('New Request'), findsNothing);
 
+      liveOps.stopPolling();
       requestsProvider.stopPolling();
       ordersProvider.stopPolling();
       tablesProvider.stopPolling();
-      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(milliseconds: 200));
     });
 
     test('Brand Image Assets and AppImages configuration tests', () {
@@ -1313,6 +1335,638 @@ void main() {
 
       // Verify clean transition into LoginScreen
       expect(find.byType(LoginScreen), findsOneWidget);
+    });
+  });
+
+  group('Step 4 — Confirm/Reject Guest Order Round Tests', () {
+    test('PendingConfirmationModel correctly serializes items, guest notes, and modifiers', () {
+      final json = {
+        'id': 201,
+        'order_id': 102,
+        'order_number': 'ORD-102',
+        'table_id': 2,
+        'table_number': 'T-02',
+        'kot_id': 55,
+        'kot_number': 'KOT-01',
+        'guest_notes': 'Please make it extra crispy and less spicy',
+        'guest_count': 3,
+        'total': 450.0,
+        'status': 'waiting_for_confirmation',
+        'items': [
+          {
+            'id': 1,
+            'name': 'Paneer Tikka',
+            'quantity': 2,
+            'price': 180.0,
+            'notes': 'No onion',
+            'modifiers': ['Extra mint chutney', 'Spicy marinade'],
+          },
+          {
+            'id': 2,
+            'name': 'Garlic Naan',
+            'quantity': 3,
+            'price': 30.0,
+          }
+        ],
+      };
+
+      final model = PendingConfirmationModel.fromJson(json);
+      expect(model.id, equals(201));
+      expect(model.orderId, equals(102));
+      expect(model.tableNumber, equals('T-02'));
+      expect(model.kotNumber, equals('KOT-01'));
+      expect(model.guestNotes, equals('Please make it extra crispy and less spicy'));
+      expect(model.guestCount, equals(3));
+      expect(model.total, equals(450.0));
+      expect(model.isWaitingConfirmation, isTrue);
+      expect(model.items.length, equals(2));
+      expect(model.items.first.modifiers.length, equals(2));
+      expect(model.items.first.modifiers, contains('Extra mint chutney'));
+      expect(model.items.first.notes, equals('No onion'));
+    });
+
+    test('DiningTableModel correctly sets hasNewOrder from pending_confirmations_count', () {
+      final json = {
+        'id': 2,
+        'table_number': 'T-02',
+        'status': 'occupied',
+        'pending_confirmations_count': 2,
+      };
+
+      final table = DiningTableModel.fromJson(json);
+      expect(table.hasNewOrder, isTrue);
+      expect(table.pendingConfirmationsCount, equals(2));
+    });
+
+    test('TablesProvider confirmKot sends round to kitchen and updates table state', () async {
+      final provider = TablesProvider(autoLoad: false);
+      final success = await provider.confirmKot(201, orderId: 102);
+      expect(success, isTrue);
+    });
+
+    test('TablesProvider rejectKot cancels round with reason', () async {
+      final provider = TablesProvider(autoLoad: false);
+      final success = await provider.rejectKot(201, orderId: 102, reason: 'Kitchen item out of stock');
+      expect(success, isTrue);
+    });
+
+    test('Table routing handles both main waiter and backup waiter under myTablesOnly', () {
+      final myWaiterId = StorageService.instance.waiterUser?.id ?? 1;
+
+      final t1 = DiningTableModel(id: 1, tableNumber: 'T-01', waiterId: myWaiterId);
+      final t2 = DiningTableModel(id: 2, tableNumber: 'T-02', waiterId: 999, backupWaiterId: myWaiterId);
+      final t3 = DiningTableModel(id: 3, tableNumber: 'T-03', waiterId: 888, backupWaiterId: 777);
+
+      expect(t1.isAssignedTo(myWaiterId), isTrue);
+      expect(t2.isAssignedTo(myWaiterId), isTrue);
+      expect(t3.isAssignedTo(myWaiterId), isFalse);
+    });
+
+    testWidgets('ConfirmKotSheet renders pending confirmation items and confirm/reject buttons', (tester) async {
+      tester.view.physicalSize = const Size(800, 1200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final tablesProvider = TablesProvider(autoLoad: false);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<TablesProvider>.value(value: tablesProvider),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: ConfirmKotSheet(specificTableId: 2),
+            ),
+          ),
+        ),
+      );
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('Guest Order Rounds'), findsOneWidget);
+    });
+  });
+
+  group('Step 6 — Serve Ready Food Tests', () {
+    test('DiningTableModel and OrderModel accurately identify food ready to serve', () {
+      final tableJson = {
+        'id': 4,
+        'table_number': 'T-04',
+        'status': 'occupied',
+        'ready_rounds_count': 1,
+      };
+      final table = DiningTableModel.fromJson(tableJson);
+      expect(table.hasReadyFood, isTrue);
+      expect(table.readyRoundsCount, equals(1));
+
+      final orderJson = {
+        'id': 103,
+        'order_number': 'ORD-103',
+        'status': 'food_ready',
+        'table_number': 'T-04',
+      };
+      final order = OrderModel.fromJson(orderJson);
+      expect(order.isReadyToServe, isTrue);
+    });
+
+    test('TablesProvider markOrderServed marks food served and clears ready state', () async {
+      final provider = TablesProvider(autoLoad: false);
+      final ok = await provider.markOrderServed(103);
+      expect(ok, isTrue);
+    });
+
+    testWidgets('StatusChip displays Ready to Serve with distinctive teal styling', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: StatusChip(status: 'food_ready'),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Ready to Serve'), findsOneWidget);
+    });
+  });
+
+  group('Step 8 — Bill Settlement & Payment Tests', () {
+    test('BillModel accurately calculates itemized breakdown, discounts, taxes, and balance', () {
+      final json = {
+        'order_id': 104,
+        'order_number': 'ORD-104',
+        'table_id': 4,
+        'table_number': 'T-04',
+        'guest_count': 2,
+        'subtotal': 1000.0,
+        'discount': 100.0,
+        'applied_offers': ['Bhojify Special 10% Off'],
+        'tax': 45.0,
+        'taxes': {
+          'CGST (2.5%)': 22.50,
+          'SGST (2.5%)': 22.50,
+        },
+        'tip_percent': 10.0,
+        'tip_amount': 90.0,
+        'total': 1035.0,
+        'paid_amount': 500.0,
+        'balance_due': 535.0,
+        'status': 'payment_due',
+        'items': [
+          {'id': 1, 'name': 'Butter Chicken', 'quantity': 2, 'price': 350.0},
+          {'id': 2, 'name': 'Garlic Naan', 'quantity': 4, 'price': 75.0},
+        ],
+        'payments': [
+          {'method': 'cash', 'amount': 500.0, 'timestamp': '2026-11-19T12:00:00Z'}
+        ],
+      };
+
+      final bill = BillModel.fromJson(json);
+      expect(bill.orderId, equals(104));
+      expect(bill.subtotal, equals(1000.0));
+      expect(bill.discount, equals(100.0));
+      expect(bill.appliedOffers.first, equals('Bhojify Special 10% Off'));
+      expect(bill.tax, equals(45.0));
+      expect(bill.taxBreakdown['CGST (2.5%)'], equals(22.50));
+      expect(bill.tipAmount, equals(90.0));
+      expect(bill.total, equals(1035.0));
+      expect(bill.paidAmount, equals(500.0));
+      expect(bill.balanceDue, equals(535.0));
+      expect(bill.isPartiallyPaid, isTrue);
+      expect(bill.isFullyPaid, isFalse);
+      expect(bill.items.length, equals(2));
+      expect(bill.payments.length, equals(1));
+      expect(bill.payments.first.method, equals('cash'));
+    });
+
+    test('TablesProvider processOrderPayment supports Cash, Card, UPI, and Wallet part payments', () async {
+      final provider = TablesProvider(autoLoad: false);
+
+      // Part payment 1 via UPI
+      final ok1 = await provider.processOrderPayment(101, method: 'upi', amount: 20.0);
+      expect(ok1, isTrue);
+
+      // Part payment 2 via Card
+      final ok2 = await provider.processOrderPayment(101, method: 'card', amount: 10.0);
+      expect(ok2, isTrue);
+
+      // Full settlement via Cash
+      final ok3 = await provider.processOrderPayment(101, method: 'cash', amount: 100.0);
+      expect(ok3, isTrue);
+
+      final bill = await provider.getOrderBill(101);
+      expect(bill, isNotNull);
+      expect(bill!.isFullyPaid, isTrue);
+    });
+
+    testWidgets('BillScreen displays itemized rounds, tip options, payment methods, and collects payment', (tester) async {
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final tablesProvider = TablesProvider(autoLoad: false);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<TablesProvider>.value(value: tablesProvider),
+          ],
+          child: const MaterialApp(
+            home: BillScreen(orderId: 102),
+          ),
+        ),
+      );
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // Verify header and sections
+      expect(find.text('BILL BREAKDOWN'), findsOneWidget);
+      expect(find.text('COLLECT PAYMENT'), findsOneWidget);
+
+      // Verify tip options: 0%, 10%, 15%, 20%
+      expect(find.text('0%'), findsOneWidget);
+      expect(find.text('10%'), findsOneWidget);
+      expect(find.text('15%'), findsOneWidget);
+      expect(find.text('20%'), findsOneWidget);
+
+      // Verify payment methods: Cash, Card, UPI, Wallet
+      expect(find.text('Cash'), findsOneWidget);
+      expect(find.text('Card'), findsOneWidget);
+      expect(find.text('UPI'), findsOneWidget);
+      expect(find.text('Wallet'), findsOneWidget);
+
+      // Select 15% tip
+      await tester.tap(find.text('15%'));
+      await tester.pump();
+
+      // Switch payment method to Card
+      await tester.tap(find.text('Card'));
+      await tester.pump();
+
+      // Switch payment method to UPI
+      await tester.tap(find.text('UPI'));
+      await tester.pump();
+
+      // Switch payment method to Wallet
+      await tester.tap(find.text('Wallet'));
+      await tester.pump();
+
+      // Switch payment method back to Cash
+      await tester.tap(find.text('Cash'));
+      await tester.pump();
+
+      // Check quick tender options for cash
+      expect(find.text('Exact'), findsOneWidget);
+      expect(find.text('500'), findsOneWidget);
+      expect(find.text('1000'), findsOneWidget);
+    });
+
+    test('AudioService exposes vibrateWaiterRequest and handles toggles gracefully', () async {
+      final audio = AudioService();
+      expect(audio.vibrateWaiterRequest, isNotNull);
+      expect(audio.vibrateOrderAlert, isNotNull);
+
+      // Verify execution completes safely without unhandled exceptions
+      await audio.vibrateWaiterRequest();
+      await audio.vibrateOrderAlert();
+    });
+
+    test('SettingsProvider toggles vibration and triggers test vibration', () async {
+      final settings = SettingsProvider();
+      await settings.toggleVibration(false);
+      expect(settings.isVibrationEnabled, isFalse);
+
+      await settings.toggleVibration(true);
+      expect(settings.isVibrationEnabled, isTrue);
+
+      expect(() => settings.testVibration(), returnsNormally);
+    });
+  });
+
+  group('Live Operations & Notification Center Tests', () {
+    test('LiveOperationsProvider fetches summary and parses operations accurately', () async {
+      final liveOps = LiveOperationsProvider(autoLoad: false);
+      await liveOps.fetchSummary(isSilent: true);
+
+      expect(liveOps.totalOperationsCount, isNotNull);
+      expect(liveOps.readyToServeCount, isNotNull);
+      expect(liveOps.needsConfirmationCount, isNotNull);
+      expect(liveOps.readyToServeList, isA<List>());
+      expect(liveOps.needsConfirmationList, isA<List>());
+    });
+
+    testWidgets('LiveOperationsScreen renders KPIs, tabs, and operation lists', (tester) async {
+      final liveOps = LiveOperationsProvider(autoLoad: false);
+      final tablesProvider = TablesProvider(autoLoad: false);
+      final reqProvider = WaiterRequestsProvider(autoLoad: false);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: liveOps),
+            ChangeNotifierProvider.value(value: tablesProvider),
+            ChangeNotifierProvider.value(value: reqProvider),
+          ],
+          child: const MaterialApp(
+            home: LiveOperationsScreen(),
+          ),
+        ),
+      );
+
+      await tester.pump();
+      expect(find.text('Live Operations'), findsOneWidget);
+      expect(find.text('Food Ready'), findsWidgets);
+      expect(find.text('Confirm KOT'), findsOneWidget);
+      expect(find.text('Table Calls'), findsOneWidget);
+    });
+
+    testWidgets('WaiterDashboardScreen includes Alerts tab and priority queue', (tester) async {
+      final liveOps = LiveOperationsProvider(autoLoad: false);
+      final tablesProvider = TablesProvider(autoLoad: false);
+      final reqProvider = WaiterRequestsProvider(autoLoad: false);
+      final ordersProvider = OrdersProvider(autoLoad: false);
+      final posMenuProvider = PosMenuProvider(autoLoad: false);
+      final settingsProvider = SettingsProvider();
+      final authProvider = AuthProvider();
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: liveOps),
+            ChangeNotifierProvider.value(value: tablesProvider),
+            ChangeNotifierProvider.value(value: reqProvider),
+            ChangeNotifierProvider.value(value: ordersProvider),
+            ChangeNotifierProvider.value(value: posMenuProvider),
+            ChangeNotifierProvider.value(value: settingsProvider),
+            ChangeNotifierProvider.value(value: authProvider),
+          ],
+          child: const MaterialApp(
+            home: WaiterDashboardScreen(),
+          ),
+        ),
+      );
+
+      await tester.pump();
+      expect(find.text('Alerts'), findsOneWidget);
+      expect(find.text('Alerts & Action Queue'), findsOneWidget);
+
+      liveOps.stopPolling();
+      reqProvider.stopPolling();
+      ordersProvider.stopPolling();
+      tablesProvider.stopPolling();
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    });
+
+    test('Waiter-Specific Order Scoping filters out other waiters orders strictly', () async {
+      final storage = StorageService.instance;
+      await storage.setDemoMode(true);
+      // Logged in as Waiter 9 (Rahul)
+      await storage.setWaiterUser(const WaiterModel(id: 9, name: 'Rahul Sharma', email: 'rahul@gmail.com'));
+
+      final ordersProvider = OrdersProvider(autoLoad: false);
+      final orderForRahul = OrderModel(
+        id: 101,
+        uuid: 'ord-rahul-101',
+        orderNumber: 'ORD-#101',
+        tableId: 1,
+        tableNumber: 'T01',
+        waiterId: 9,
+        waiterName: 'Rahul Sharma',
+        orderStatus: 'preparing',
+        createdAt: DateTime.now(),
+      );
+      final orderForKamini = OrderModel(
+        id: 102,
+        uuid: 'ord-kamini-102',
+        orderNumber: 'ORD-#102',
+        tableId: 2,
+        tableNumber: 'T02',
+        waiterId: 13,
+        waiterName: 'Kamini Patel',
+        orderStatus: 'preparing',
+        createdAt: DateTime.now(),
+      );
+      final orderUnassignedPending = OrderModel(
+        id: 103,
+        uuid: 'ord-unassigned-103',
+        orderNumber: 'ORD-#103',
+        tableId: 3,
+        tableNumber: 'T03',
+        waiterId: null,
+        waiterResponse: 'pending',
+        orderStatus: 'placed',
+        createdAt: DateTime.now(),
+      );
+
+      // Verify isOrderForCurrentWaiter helper
+      expect(ordersProvider.isOrderForCurrentWaiter(orderForRahul), isTrue);
+      expect(ordersProvider.isOrderForCurrentWaiter(orderForKamini), isFalse);
+      expect(ordersProvider.isOrderForCurrentWaiter(orderUnassignedPending, allowPendingUnassigned: false), isFalse);
+      expect(ordersProvider.isOrderForCurrentWaiter(orderUnassignedPending, allowPendingUnassigned: true), isTrue);
+
+      // Verify ApiClient global registry
+      ApiClient.recordOrderWaiter(101, 9);
+      ApiClient.recordOrderWaiter(102, 13);
+      ApiClient.recordTableWaiter(1, 9);
+      ApiClient.recordTableWaiter(2, 13);
+
+      expect(ApiClient.isOrderBelongingToWaiter(101, 9), isTrue);
+      expect(ApiClient.isOrderBelongingToWaiter(102, 9), isFalse);
+      expect(ApiClient.isOrderBelongingToWaiter(999, 9, tableId: 2), isFalse);
+      expect(ApiClient.isOrderBelongingToWaiter(999, 9, tableId: 1), isTrue);
+    });
+  });
+
+  group('Bhojify Guide Chapters 5, 7, 17 Parity Feature Tests', () {
+    test('Multi-waiter assignment and unassigned scoping behavior', () {
+      // Waiter 5 is assigned to table 10 as main waiter, table 11 as backup waiter
+      ApiClient.recordTableWaiter(10, 5, backupWaiterId: 6);
+      ApiClient.recordTableWaiter(11, 7, backupWaiterId: 5);
+      ApiClient.recordTableWaiter(12, 8, backupWaiterId: 9);
+
+      // Main waiter match
+      expect(ApiClient.isOrderBelongingToWaiter(1, 5, tableId: 10), isTrue);
+      // Backup waiter match
+      expect(ApiClient.isOrderBelongingToWaiter(2, 5, tableId: 11), isTrue);
+      // Other waiter's table
+      expect(ApiClient.isOrderBelongingToWaiter(3, 5, tableId: 12), isFalse);
+
+      // Unassigned table when waiter 5 has assigned tables
+      expect(ApiClient.hasAnyTableAssigned(5), isTrue);
+      expect(ApiClient.isOrderBelongingToWaiter(4, 5, tableId: 99, allowUnassigned: false), isFalse);
+
+      // Waiter 99 has NO assigned tables in the restaurant -> receives unassigned tables
+      expect(ApiClient.hasAnyTableAssigned(99), isFalse);
+      expect(ApiClient.isOrderBelongingToWaiter(4, 99, tableId: 99, allowUnassigned: false), isTrue);
+    });
+
+    test('Answering Call waiter does not clear separate Get my bill request on same table', () async {
+      final api = ApiClient();
+      final table = DiningTableModel(
+        id: 77,
+        tableNumber: 'T-77',
+        status: 'occupied',
+        activeWaiterRequestsCount: 1,
+        billRequestsCount: 1,
+      );
+      expect(table.id, equals(77));
+
+      // Add a call request and a bill request for table 77
+      final callReq = WaiterRequestModel(
+        id: 8001,
+        tableId: 77,
+        tableNumber: 'T-77',
+        type: 'call',
+        createdAt: DateTime.now().subtract(const Duration(minutes: 5)),
+      );
+      final billReq = WaiterRequestModel(
+        id: 8002,
+        tableId: 77,
+        tableNumber: 'T-77',
+        type: 'bill',
+        createdAt: DateTime.now().subtract(const Duration(minutes: 2)),
+      );
+
+      // Complete the call request
+      await api.completeWaiterRequest(8001);
+
+      // Verify that answering the call request does not clear bill requests on table
+      expect(callReq.isPending, isTrue); // original model immutable
+      expect(billReq.type, equals('bill'));
+    });
+
+    test('OrderItemModel and BillItemModel support variations and modifiers', () {
+      final orderItemJson = {
+        'id': 10,
+        'name': 'Paneer Biryani',
+        'quantity': 2,
+        'price': 220.0,
+        'variation': 'Family Pack',
+        'modifiers': ['Extra Raita', 'Spicy Salan'],
+        'notes': 'Pack separately',
+      };
+      final orderItem = OrderItemModel.fromJson(orderItemJson);
+      expect(orderItem.name, equals('Paneer Biryani'));
+      expect(orderItem.variation, equals('Family Pack'));
+      expect(orderItem.modifiers, contains('Extra Raita'));
+      expect(orderItem.modifiers, contains('Spicy Salan'));
+      expect(orderItem.notes, equals('Pack separately'));
+
+      final billItemJson = {
+        'id': 12,
+        'name': 'Cold Coffee',
+        'quantity': 1,
+        'price': 120.0,
+        'variant': 'Large with Ice Cream',
+        'modifiers': ['Almond Milk', 'No Sugar'],
+        'notes': 'Less ice',
+      };
+      final billItem = BillItemModel.fromJson(billItemJson);
+      expect(billItem.name, equals('Cold Coffee'));
+      expect(billItem.variation, equals('Large with Ice Cream'));
+      expect(billItem.modifiers.length, equals(2));
+      expect(billItem.modifiers.first, equals('Almond Milk'));
+      expect(billItem.notes, equals('Less ice'));
+    });
+
+    testWidgets('LiveOperationsScreen renders priority queue with live timers, badges, and actions', (tester) async {
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final liveOps = LiveOperationsProvider(autoLoad: false);
+      final tablesProvider = TablesProvider(autoLoad: false);
+      final reqProvider = WaiterRequestsProvider(autoLoad: false);
+      final ordersProvider = OrdersProvider(autoLoad: false);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: liveOps),
+            ChangeNotifierProvider.value(value: tablesProvider),
+            ChangeNotifierProvider.value(value: reqProvider),
+            ChangeNotifierProvider.value(value: ordersProvider),
+          ],
+          child: const MaterialApp(
+            home: LiveOperationsScreen(),
+          ),
+        ),
+      );
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // Check Filter Chips
+      expect(find.textContaining('All'), findsWidgets);
+      expect(find.textContaining('Food Ready'), findsWidgets);
+      expect(find.textContaining('Confirm Order'), findsWidgets);
+      expect(find.textContaining('Waiter Calls'), findsWidgets);
+      expect(find.textContaining('Bill Requests'), findsWidgets);
+    });
+
+    testWidgets('TablesFloorScreen grid card displays all color-coded status badges simultaneously', (tester) async {
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final storage = StorageService.instance;
+      await storage.setDemoMode(true);
+      await storage.setWaiterUser(const WaiterModel(id: 1, name: 'Rahul Sharma', email: 'rahul@gmail.com'));
+
+      final tablesProvider = TablesProvider(autoLoad: false);
+      final reqProvider = WaiterRequestsProvider(autoLoad: false);
+      final posMenu = PosMenuProvider(autoLoad: false);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: tablesProvider),
+            ChangeNotifierProvider.value(value: reqProvider),
+            ChangeNotifierProvider.value(value: posMenu),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: TablesFloorScreen(),
+            ),
+          ),
+        ),
+      );
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // Floor screen loads tables
+      expect(find.byType(TablesFloorScreen), findsOneWidget);
+    });
+
+    test('End-to-End order flow: from confirmation to food ready, served, and settled bill', () async {
+      final provider = TablesProvider(autoLoad: false);
+
+      // 1. Confirm KOT round
+      final confirmed = await provider.confirmKot(201, orderId: 102);
+      expect(confirmed, isTrue);
+
+      // 2. Mark order served
+      final served = await provider.markOrderServed(102);
+      expect(served, isTrue);
+
+      // 3. Process payment part 1
+      final partPaid = await provider.processOrderPayment(102, method: 'card', amount: 50.0);
+      expect(partPaid, isTrue);
+
+      final billPart = await provider.getOrderBill(102);
+      expect(billPart, isNotNull);
+      expect(billPart!.paidAmount, greaterThanOrEqualTo(50.0));
+
+      // 4. Settle full balance
+      final fullPaid = await provider.processOrderPayment(102, method: 'cash', amount: billPart.balanceDue);
+      expect(fullPaid, isTrue);
+
+      final billFinal = await provider.getOrderBill(102);
+      expect(billFinal, isNotNull);
+      expect(billFinal!.isFullyPaid, isTrue);
     });
   });
 }

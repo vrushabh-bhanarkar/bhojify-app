@@ -22,7 +22,7 @@ class WaiterRequestsTab extends StatelessWidget {
           backgroundColor: context.scaffoldBg,
           body: Column(
             children: [
-              // Top Bar matching website https://resteraunt.n2nhostings.com/waiter-requests
+              // Top Bar matching website https://bhojify.45-129-87-65.nip.io/restaurant/terrace-tales
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                 decoration: BoxDecoration(

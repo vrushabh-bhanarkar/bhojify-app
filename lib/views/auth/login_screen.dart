@@ -98,16 +98,16 @@ class _LoginScreenState extends State<LoginScreen> {
                 controller: _urlController,
                 decoration: InputDecoration(
                   labelText: 'Backend Base URL',
-                  hintText: 'https://resteraunt.n2nhostings.com',
+                  hintText: 'https://bhojify.45-129-86-101.nip.io/restaurant/terrace-tales',
                   prefixIcon: Icon(
                     Icons.link,
                     color: isDark ? AppColors.brandBase : AppColors.brandPrimary,
                   ),
                   suffixIcon: IconButton(
                     icon: const Icon(Icons.refresh, size: 20),
-                    tooltip: 'Reset to resteraunt.n2nhostings.com',
+                    tooltip: 'Reset to Bhojify Server',
                     onPressed: () {
-                      _urlController.text = 'https://resteraunt.n2nhostings.com';
+                      _urlController.text = 'https://bhojify.45-129-86-101.nip.io/restaurant/terrace-tales';
                     },
                   ),
                 ),
@@ -124,11 +124,11 @@ class _LoginScreenState extends State<LoginScreen> {
                       size: 14,
                       color: isDark ? AppColors.brandBase : AppColors.brandPrimary,
                     ),
-                    label: const Text('Production: resteraunt.n2nhostings.com', style: TextStyle(fontSize: 11)),
+                    label: const Text('Production: bhojify.45-129-86-101.nip.io', style: TextStyle(fontSize: 11)),
                     backgroundColor: context.cardColor,
                     side: BorderSide(color: context.cardBorderColor),
                     onPressed: () {
-                      _urlController.text = 'https://resteraunt.n2nhostings.com';
+                      _urlController.text = 'https://bhojify.45-129-86-101.nip.io/restaurant/terrace-tales';
                     },
                   ),
                 ],
@@ -386,7 +386,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 child: Text(
                                   auth.baseUrl.isNotEmpty
                                       ? 'Server: ${Uri.tryParse(auth.baseUrl)?.host ?? auth.baseUrl}'
-                                      : 'Server: resteraunt.n2nhostings.com',
+                                      : 'Server: bhojify.45-129-86-101.nip.io',
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
