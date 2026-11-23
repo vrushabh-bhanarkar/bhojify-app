@@ -47,15 +47,15 @@ class AppColors {
   static const Color inputBgLight = Color(0xFFFFFFFF);
   static const Color chipBgLight = Color(0xFFF1F5F9); // Slate-100
 
-  // Text Dark
+  // Text Dark (High-Contrast, Crisp & Highly Visible)
   static const Color textPrimaryDark = Color(0xFFF8FAFC); // Slate-50
-  static const Color textSecondaryDark = Color(0xFF94A3B8); // Slate-400
-  static const Color textMutedDark = Color(0xFF64748B); // Slate-500
+  static const Color textSecondaryDark = Color(0xFFCBD5E1); // Slate-300 (Elevated contrast)
+  static const Color textMutedDark = Color(0xFF94A3B8); // Slate-400 (Clearly legible)
 
-  // Text Light
+  // Text Light (High-Contrast, Deep Slate & Legible)
   static const Color textPrimaryLight = Color(0xFF0F172A); // Slate-900
-  static const Color textSecondaryLight = Color(0xFF475569); // Slate-600
-  static const Color textMutedLight = Color(0xFF94A3B8); // Slate-400
+  static const Color textSecondaryLight = Color(0xFF334155); // Slate-700 (High contrast)
+  static const Color textMutedLight = Color(0xFF64748B); // Slate-500 (Clearly legible, non-faded)
 
   // Dynamic Theme Helpers
   static bool isDark(BuildContext context) =>

@@ -192,6 +192,12 @@ class StorageService {
   Future<void> setPollIntervalSeconds(int value) async =>
       _prefs.setInt(_keyPollInterval, value);
 
+  // Table View Type ('list', 'grid', 'layout') - Matches Web localStorage 'table_view_type'
+  static const String _keyTableViewType = 'table_view_type';
+  String get tableViewType => _prefs.getString(_keyTableViewType) ?? 'list';
+  Future<void> setTableViewType(String value) async =>
+      _prefs.setString(_keyTableViewType, value);
+
   // Offline Queued Orders
   static const String _keyOfflineOrders = 'offline_queued_orders';
   List<Map<String, dynamic>> get offlineOrders {

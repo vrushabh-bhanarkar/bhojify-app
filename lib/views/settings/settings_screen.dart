@@ -608,14 +608,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ),
                           ),
                           DropdownButton<int>(
-                            value: settings.pollInterval,
+                            value: const [3, 5, 10, 15, 30, 60].contains(settings.pollInterval)
+                                ? settings.pollInterval
+                                : 5,
                             dropdownColor: context.cardColor,
                             underline: const SizedBox(),
                             items: const [
                               DropdownMenuItem(value: 3, child: Text('3s (Fast)')),
                               DropdownMenuItem(value: 5, child: Text('5s (Normal)')),
                               DropdownMenuItem(value: 10, child: Text('10s')),
+                              DropdownMenuItem(value: 15, child: Text('15s')),
                               DropdownMenuItem(value: 30, child: Text('30s (Eco)')),
+                              DropdownMenuItem(value: 60, child: Text('60s (Slow)')),
                             ],
                             onChanged: (val) {
                               if (val != null) settings.setPollInterval(val);

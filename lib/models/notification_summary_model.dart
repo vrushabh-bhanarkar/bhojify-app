@@ -76,40 +76,66 @@ class NotificationSummaryModel {
 
   int get totalCount => callWaiterCount + requestBillCount + needsConfirmationCount + readyToServeCount;
 
-  factory NotificationSummaryModel.fromJson(Map<String, dynamic> json) {
-    final counts = json['counts'] is Map ? json['counts'] as Map : {};
+  factory NotificationSummaryModel.fromJson(Map<String, dynamic> rawJson) {
+    final json = (rawJson['data'] is Map)
+        ? Map<String, dynamic>.from(rawJson['data'] as Map)
+        : rawJson;
+
+    final counts = json['counts'] is Map
+        ? json['counts'] as Map
+        : (json['summary'] is Map ? json['summary'] as Map : {});
     final cw = counts['call_waiter'] is int
         ? counts['call_waiter'] as int
-        : int.tryParse(counts['call_waiter']?.toString() ?? '') ?? 0;
+        : int.tryParse(counts['call_waiter']?.toString() ?? '') ??
+            int.tryParse(counts['call_waiter_count']?.toString() ?? '') ??
+            int.tryParse(counts['waiter_calls']?.toString() ?? '') ??
+            int.tryParse(counts['calls']?.toString() ?? '') ??
+            0;
     final rb = counts['request_bill'] is int
         ? counts['request_bill'] as int
-        : int.tryParse(counts['request_bill']?.toString() ?? '') ?? 0;
+        : int.tryParse(counts['request_bill']?.toString() ?? '') ??
+            int.tryParse(counts['request_bill_count']?.toString() ?? '') ??
+            int.tryParse(counts['bill_requests']?.toString() ?? '') ??
+            int.tryParse(counts['bills']?.toString() ?? '') ??
+            0;
     final nc = counts['needs_confirmation'] is int
         ? counts['needs_confirmation'] as int
-        : int.tryParse(counts['needs_confirmation']?.toString() ?? '') ?? 0;
+        : int.tryParse(counts['needs_confirmation']?.toString() ?? '') ??
+            int.tryParse(counts['needs_confirmation_count']?.toString() ?? '') ??
+            int.tryParse(counts['pending_confirmations']?.toString() ?? '') ??
+            int.tryParse(counts['unconfirmed_orders']?.toString() ?? '') ??
+            0;
     final rts = counts['ready_to_serve'] is int
         ? counts['ready_to_serve'] as int
-        : int.tryParse(counts['ready_to_serve']?.toString() ?? '') ?? 0;
+        : int.tryParse(counts['ready_to_serve']?.toString() ?? '') ??
+            int.tryParse(counts['ready_to_serve_count']?.toString() ?? '') ??
+            int.tryParse(counts['ready_food']?.toString() ?? '') ??
+            int.tryParse(counts['food_ready']?.toString() ?? '') ??
+            0;
 
     final rtsList = <ReadyToServeItem>[];
-    if (json['ready_to_serve'] is List) {
-      for (final it in json['ready_to_serve']) {
-        if (it is Map<String, dynamic>) {
-          rtsList.add(ReadyToServeItem.fromJson(it));
+    final rawRts = json['ready_to_serve'] ?? json['ready_food'] ?? json['food_ready'] ?? json['ready_to_serve_items'];
+    if (rawRts is List) {
+      for (final it in rawRts) {
+        if (it is Map) {
+          rtsList.add(ReadyToServeItem.fromJson(Map<String, dynamic>.from(it)));
         }
       }
     }
 
     final ncList = <NeedsConfirmationItem>[];
-    if (json['needs_confirmation'] is List) {
-      for (final it in json['needs_confirmation']) {
-        if (it is Map<String, dynamic>) {
-          ncList.add(NeedsConfirmationItem.fromJson(it));
+    final rawNc = json['needs_confirmation'] ?? json['pending_confirmations'] ?? json['unconfirmed_orders'] ?? json['pending_orders'];
+    if (rawNc is List) {
+      for (final it in rawNc) {
+        if (it is Map) {
+          ncList.add(NeedsConfirmationItem.fromJson(Map<String, dynamic>.from(it)));
         }
       }
     }
 
-    final reqList = json['requests'] is List ? json['requests'] as List : [];
+    final reqList = json['requests'] is List
+        ? json['requests'] as List
+        : (json['waiter_requests'] is List ? json['waiter_requests'] as List : []);
 
     DateTime sTime = DateTime.now();
     if (json['server_time'] != null) {

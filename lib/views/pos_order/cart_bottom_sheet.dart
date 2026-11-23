@@ -547,119 +547,191 @@ class CartBottomSheet extends StatelessWidget {
                           ),
                   ),
 
-                  // Pinned Bottom Total & Send button
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                    decoration: BoxDecoration(
-                      color: context.surfaceColor,
-                      border: Border(top: BorderSide(color: context.cardBorderColor)),
-                    ),
-                    child: Row(
-                      children: [
-                        Flexible(
-                          flex: 2,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
+                  // Pinned Bottom Total & Full-Width Send to Kitchen Button
+                  SafeArea(
+                    top: false,
+                    child: Container(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                      decoration: BoxDecoration(
+                        color: context.surfaceColor,
+                        border: Border(top: BorderSide(color: context.cardBorderColor)),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withAlpha(isDark ? 40 : 12),
+                            blurRadius: 10,
+                            offset: const Offset(0, -3),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          // Total & Table Row
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
-                              Text('Total Bill', style: TextStyle(fontSize: 11, color: context.textSecondaryColor)),
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  currencyFormat.format(total),
-                                  style: TextStyle(
-                                    fontSize: 19,
-                                    fontWeight: FontWeight.w800,
-                                    color: isDark ? AppColors.brandBase : AppColors.brandPrimary,
-                                  ),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      'Total Bill (${items.length} ${items.length == 1 ? 'item' : 'items'})',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: context.textSecondaryColor,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      alignment: Alignment.centerLeft,
+                                      child: Text(
+                                        currencyFormat.format(total),
+                                        style: TextStyle(
+                                          fontSize: 22,
+                                          fontWeight: FontWeight.w900,
+                                          color: isDark ? AppColors.brandBase : AppColors.brandPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          flex: 3,
-                          child: ElevatedButton.icon(
-                            onPressed: menuProvider.isSubmitting || items.isEmpty
-                                ? null
-                                : () async {
-                                    DiningTableModel? currentTable = menuProvider.selectedTable;
-                                    if (menuProvider.orderType == 'dine_in' && currentTable == null) {
-                                      currentTable = await TablePickerSheet.show(context);
-                                      if (currentTable == null) {
-                                        return;
-                                      }
+                              if (selectedTable != null) ...[
+                                const SizedBox(width: 8),
+                                InkWell(
+                                  onTap: () async {
+                                    final currentTable = await TablePickerSheet.show(context);
+                                    if (currentTable != null) {
                                       menuProvider.setSelectedTable(currentTable);
                                     }
-
-                                    final isAppendingKot = currentTable?.activeOrderId != null;
-                                    final order = await menuProvider.submitOrder();
-                                    if (order != null && context.mounted) {
-                                      Navigator.pop(context);
-                                      // Refresh tables to reflect occupied/running state immediately
-                                      context.read<TablesProvider>().fetchTables();
-                                      final targetName = currentTable != null
-                                          ? currentTable.tableCode
-                                          : (menuProvider.orderType == 'pickup' ? 'Takeaway / Pickup' : 'Delivery');
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(
-                                          content: Row(
-                                            children: [
-                                              const Icon(Icons.check_circle, color: Colors.white, size: 20),
-                                              const SizedBox(width: 8),
-                                              Expanded(
-                                                child: Text(
-                                                  isAppendingKot
-                                                      ? 'New KOT added to $targetName (Order #${order.orderNumber})!'
-                                                      : 'Order #${order.orderNumber} placed for $targetName!',
-                                                  style: const TextStyle(fontWeight: FontWeight.w600),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                          backgroundColor: AppColors.brandPrimary,
-                                          behavior: SnackBarBehavior.floating,
-                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                        ),
-                                      );
-                                    } else if (context.mounted) {
-                                      final err = menuProvider.lastError ?? 'Failed to send order. Please try again.';
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(
-                                          content: Text(err),
-                                          backgroundColor: AppColors.statusDeclined,
-                                          behavior: SnackBarBehavior.floating,
-                                        ),
-                                      );
-                                    }
                                   },
-                            icon: menuProvider.isSubmitting
-                                ? const SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                                  )
-                                : Icon(isKotAppend ? Icons.receipt_long : Icons.send_rounded, size: 16),
-                            label: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                    decoration: BoxDecoration(
+                                      color: (isDark ? AppColors.brandBase : AppColors.brandPrimary).withAlpha(isDark ? 40 : 20),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: (isDark ? AppColors.brandBase : AppColors.brandPrimary).withAlpha(90),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.table_restaurant,
+                                          size: 14,
+                                          color: isDark ? AppColors.brandBase : AppColors.brandPrimary,
+                                        ),
+                                        const SizedBox(width: 5),
+                                        Text(
+                                          'Table ${selectedTable.tableCode}',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.bold,
+                                            color: isDark ? AppColors.brandBase : AppColors.brandPrimary,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Icon(
+                                          Icons.edit,
+                                          size: 11,
+                                          color: isDark ? AppColors.brandBase : AppColors.brandPrimary,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+
+                          // Send to Kitchen Button (Full Width, shown last in width)
+                          SizedBox(
+                            width: double.infinity,
+                            height: 48,
+                            child: ElevatedButton.icon(
+                              onPressed: menuProvider.isSubmitting || items.isEmpty
+                                  ? null
+                                  : () async {
+                                      DiningTableModel? currentTable = menuProvider.selectedTable;
+                                      if (menuProvider.orderType == 'dine_in' && currentTable == null) {
+                                        currentTable = await TablePickerSheet.show(context);
+                                        if (currentTable == null) {
+                                          return;
+                                        }
+                                        menuProvider.setSelectedTable(currentTable);
+                                      }
+
+                                      final isAppendingKot = currentTable?.activeOrderId != null;
+                                      final order = await menuProvider.submitOrder();
+                                      if (order != null && context.mounted) {
+                                        Navigator.pop(context);
+                                        // Refresh tables to reflect occupied/running state immediately
+                                        context.read<TablesProvider>().fetchTables();
+                                        final targetName = currentTable != null
+                                            ? currentTable.tableCode
+                                            : (menuProvider.orderType == 'pickup' ? 'Takeaway / Pickup' : 'Delivery');
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(
+                                            content: Row(
+                                              children: [
+                                                const Icon(Icons.check_circle, color: Colors.white, size: 20),
+                                                const SizedBox(width: 8),
+                                                Expanded(
+                                                  child: Text(
+                                                    isAppendingKot
+                                                        ? 'New KOT added to $targetName (Order #${order.orderNumber})!'
+                                                        : 'Order #${order.orderNumber} placed for $targetName!',
+                                                    style: const TextStyle(fontWeight: FontWeight.w600),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            backgroundColor: AppColors.brandPrimary,
+                                            behavior: SnackBarBehavior.floating,
+                                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                          ),
+                                        );
+                                      } else if (context.mounted) {
+                                        final err = menuProvider.lastError ?? 'Failed to send order. Please try again.';
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(
+                                            content: Text(err),
+                                            backgroundColor: AppColors.statusDeclined,
+                                            behavior: SnackBarBehavior.floating,
+                                          ),
+                                        );
+                                      }
+                                    },
+                              icon: menuProvider.isSubmitting
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                    )
+                                  : Icon(isKotAppend ? Icons.receipt_long : Icons.send_rounded, size: 18),
+                              label: Text(
                                 (menuProvider.orderType == 'dine_in' && selectedTable == null)
                                     ? 'Select Table & Send'
-                                    : (isKotAppend ? 'Add KOT' : 'Send to Kitchen'),
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                    : (isKotAppend ? 'Add KOT to Kitchen' : 'Send to Kitchen'),
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                              ),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: isDark ? AppColors.brandBase : AppColors.brandPrimary,
+                                foregroundColor: isDark ? const Color(0xFF1E1B4B) : Colors.white,
+                                elevation: 0,
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                               ),
                             ),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: isDark ? AppColors.brandBase : AppColors.brandPrimary,
-                              foregroundColor: isDark ? const Color(0xFF1E1B4B) : Colors.white,
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ],

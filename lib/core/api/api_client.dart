@@ -18,6 +18,7 @@ import '../../models/table_assignment_model.dart';
 class ApiClient {
   static final ApiClient _instance = ApiClient._internal();
   factory ApiClient() => _instance;
+  static ApiClient get instance => _instance;
   ApiClient._internal() {
     _initDio();
   }
@@ -132,6 +133,11 @@ class ApiClient {
   ];
   final Map<int, List<BillPaymentRecord>> _mockPayments = {};
   final Map<int, double> _mockTips = {};
+
+  void resetMockPayments() {
+    _mockPayments.clear();
+    _mockTips.clear();
+  }
   final List<OfferModel> _mockOffers = [
     OfferModel(id: 1, name: 'Bhojify Dine-In Special 10% Off', discountPercent: 10.0),
     OfferModel(id: 2, name: 'Chef Weekend Feast 15% Off', discountPercent: 15.0),
@@ -1051,8 +1057,9 @@ class ApiClient {
     }
     try {
       final response = await _dio.get(ApiEndpoints.notificationsSummary);
-      if (response.data is Map<String, dynamic>) {
-        return NotificationSummaryModel.fromJson(response.data);
+      final raw = response.data;
+      if (raw is Map) {
+        return NotificationSummaryModel.fromJson(Map<String, dynamic>.from(raw));
       }
       return null;
     } catch (e) {

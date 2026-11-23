@@ -12,19 +12,11 @@ import '../../widgets/pulsing_badge.dart';
 import '../../widgets/status_chip.dart';
 import '../../widgets/confirm_kot_sheet.dart';
 import '../orders/bill_screen.dart';
-import 'assign_table_waiter_dialog.dart';
 
 class TablesFloorScreen extends StatelessWidget {
   final Function(int tabIndex)? onNavigateTab;
 
   const TablesFloorScreen({super.key, this.onNavigateTab});
-
-  void _showAssignDialog(BuildContext context, DiningTableModel table) {
-    showDialog(
-      context: context,
-      builder: (_) => AssignTableWaiterDialog(table: table),
-    );
-  }
 
   void _startOrderForTable(BuildContext context, DiningTableModel table, {int? specificOrderId}) {
     if (table.isLocked && !table.isLockedByMe) {
@@ -463,40 +455,23 @@ class TablesFloorScreen extends StatelessWidget {
                         ),
                       ],
 
-                      // Quick Action Buttons
-                      Row(
-                        children: [
-                          Expanded(
-                            child: ElevatedButton.icon(
-                              onPressed: () {
-                                Navigator.pop(ctx);
-                                _startOrderForTable(context, table);
-                              },
-                              icon: const Icon(Icons.add_shopping_cart, size: 18),
-                              label: Text(table.isOccupied ? '+ Add KOT' : 'Start Order'),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: isDark ? AppColors.brandBase : AppColors.brandPrimary,
-                                foregroundColor: isDark ? const Color(0xFF1E1B4B) : Colors.white,
-                                padding: const EdgeInsets.symmetric(vertical: 12),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                              ),
-                            ),
+                      // Quick Action Button (Full width)
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            _startOrderForTable(context, table);
+                          },
+                          icon: const Icon(Icons.add_shopping_cart, size: 18),
+                          label: Text(table.isOccupied ? '+ Add KOT' : 'Start Order'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: isDark ? AppColors.brandBase : AppColors.brandPrimary,
+                            foregroundColor: isDark ? const Color(0xFF1E1B4B) : Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                           ),
-                          const SizedBox(width: 10),
-                          OutlinedButton.icon(
-                            onPressed: () {
-                              Navigator.pop(ctx);
-                              _showAssignDialog(context, table);
-                            },
-                            icon: const Icon(Icons.person_add_outlined, size: 18),
-                            label: const Text('Assign Waiter'),
-                            style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                              side: BorderSide(color: context.cardBorderColor),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                       const SizedBox(height: 20),
 
@@ -752,7 +727,6 @@ class TablesFloorScreen extends StatelessWidget {
       builder: (context, provider, child) {
         final tables = provider.filteredTables;
         final areas = provider.areas;
-        final areaCounts = provider.areaTableCounts;
 
         return Scaffold(
           backgroundColor: context.scaffoldBg,
@@ -773,14 +747,19 @@ class TablesFloorScreen extends StatelessWidget {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(
-                              'Table View',
-                              style: TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w800,
-                                color: context.textPrimaryColor,
+                            Flexible(
+                              child: Text(
+                                'Table View',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                  color: context.textPrimaryColor,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
+                            const SizedBox(width: 6),
                             // 3-Way View Switcher (List, Grid, Layout) matching web
                             Container(
                               decoration: BoxDecoration(
@@ -808,7 +787,7 @@ class TablesFloorScreen extends StatelessWidget {
                                   ),
                                   _buildViewBtn(
                                     context: context,
-                                    icon: Icons.layers_outlined,
+                                    icon: Icons.table_restaurant,
                                     label: 'Layout',
                                     isSelected: provider.viewType == TableViewType.layout,
                                     onTap: () => provider.setViewType(TableViewType.layout),
@@ -825,82 +804,88 @@ class TablesFloorScreen extends StatelessWidget {
                         Row(
                           children: [
                             // Status Filter Dropdown
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: context.cardColor,
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: context.cardBorderColor),
-                              ),
-                              child: DropdownButtonHideUnderline(
-                                child: DropdownButton<String>(
-                                  value: provider.statusFilter,
-                                  dropdownColor: context.surfaceColor,
-                                  icon: const Icon(Icons.arrow_drop_down, size: 20),
-                                  items: [
-                                    const DropdownMenuItem(
-                                      value: 'all',
-                                      child: Text('All Status'),
-                                    ),
-                                    DropdownMenuItem(
-                                      value: 'available',
-                                      child: Row(
-                                        children: [
-                                          Container(
-                                            width: 8,
-                                            height: 8,
-                                            decoration: const BoxDecoration(
-                                              shape: BoxShape.circle,
-                                              color: Color(0xFF22C55E),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 8),
-                                          const Text('Available'),
-                                        ],
+                            Expanded(
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: context.cardColor,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: context.cardBorderColor),
+                                ),
+                                child: DropdownButtonHideUnderline(
+                                  child: DropdownButton<String>(
+                                    value: ['all', 'available', 'running', 'reserved'].contains(provider.statusFilter)
+                                        ? provider.statusFilter
+                                        : 'all',
+                                    dropdownColor: context.surfaceColor,
+                                    icon: const Icon(Icons.arrow_drop_down, size: 20),
+                                    isDense: true,
+                                    isExpanded: true,
+                                    items: [
+                                      const DropdownMenuItem(
+                                        value: 'all',
+                                        child: Text('All Status'),
                                       ),
-                                    ),
-                                    DropdownMenuItem(
-                                      value: 'running',
-                                      child: Row(
-                                        children: [
-                                          Container(
-                                            width: 8,
-                                            height: 8,
-                                            decoration: const BoxDecoration(
-                                              shape: BoxShape.circle,
-                                              color: Color(0xFF3B82F6),
+                                      DropdownMenuItem(
+                                        value: 'available',
+                                        child: Row(
+                                          children: [
+                                            Container(
+                                              width: 8,
+                                              height: 8,
+                                              decoration: const BoxDecoration(
+                                                shape: BoxShape.circle,
+                                                color: Color(0xFF22C55E),
+                                              ),
                                             ),
-                                          ),
-                                          const SizedBox(width: 8),
-                                          const Text('Running'),
-                                        ],
+                                            const SizedBox(width: 8),
+                                            const Text('Available'),
+                                          ],
+                                        ),
                                       ),
-                                    ),
-                                    DropdownMenuItem(
-                                      value: 'reserved',
-                                      child: Row(
-                                        children: [
-                                          Container(
-                                            width: 8,
-                                            height: 8,
-                                            decoration: const BoxDecoration(
-                                              shape: BoxShape.circle,
-                                              color: Color(0xFFEF4444),
+                                      DropdownMenuItem(
+                                        value: 'running',
+                                        child: Row(
+                                          children: [
+                                            Container(
+                                              width: 8,
+                                              height: 8,
+                                              decoration: const BoxDecoration(
+                                                shape: BoxShape.circle,
+                                                color: Color(0xFF3B82F6),
+                                              ),
                                             ),
-                                          ),
-                                          const SizedBox(width: 8),
-                                          const Text('Reserved'),
-                                        ],
+                                            const SizedBox(width: 8),
+                                            const Text('Running'),
+                                          ],
+                                        ),
                                       ),
-                                    ),
-                                  ],
-                                  onChanged: (val) {
-                                    if (val != null) provider.setStatusFilter(val);
-                                  },
+                                      DropdownMenuItem(
+                                        value: 'reserved',
+                                        child: Row(
+                                          children: [
+                                            Container(
+                                              width: 8,
+                                              height: 8,
+                                              decoration: const BoxDecoration(
+                                                shape: BoxShape.circle,
+                                                color: Color(0xFFEF4444),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            const Text('Reserved'),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                    onChanged: (val) {
+                                      if (val != null) provider.setStatusFilter(val);
+                                    },
+                                  ),
                                 ),
                               ),
                             ),
-                            const Spacer(),
+                            const SizedBox(width: 8),
 
                             // My Tables filter toggle
                             FilterChip(
@@ -986,7 +971,7 @@ class TablesFloorScreen extends StatelessWidget {
                     ),
                   ),
 
-                  // 3. AREA TABS (Rooftop, sofa seating, All Areas)
+                  // 3. AREA TABS (All Areas, Rooftop, sofa seating - Matches Website)
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                     decoration: BoxDecoration(
@@ -998,52 +983,34 @@ class TablesFloorScreen extends StatelessWidget {
                       child: Row(
                         children: areas.map((area) {
                           final isSelected = provider.selectedArea == area;
-                          final count = areaCounts[area] ?? 0;
-
                           final isDarkArea = context.isDarkMode;
-                          final activeAreaFg = isDarkArea ? const Color(0xFF1E1B4B) : Colors.white;
 
                           return Padding(
                             padding: const EdgeInsets.only(right: 8),
-                            child: ChoiceChip(
-                              label: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    area == 'All' ? 'All Areas' : area,
-                                    style: TextStyle(
-                                      fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                                      fontSize: 12,
-                                      color: isSelected ? activeAreaFg : context.textPrimaryColor,
-                                    ),
+                            child: InkWell(
+                              onTap: () => provider.setSelectedArea(area),
+                              borderRadius: BorderRadius.circular(8),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: isSelected
+                                      ? (isDarkArea
+                                          ? AppColors.brandBase.withAlpha(50)
+                                          : AppColors.brandBase.withAlpha(35))
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  area == 'All' ? 'All Areas' : area,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                                    color: isSelected
+                                        ? (isDarkArea ? AppColors.brandBase : const Color(0xFF059669))
+                                        : (isDarkArea ? const Color(0xFF9CA3AF) : const Color(0xFF6B7280)),
                                   ),
-                                  const SizedBox(width: 6),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                                    decoration: BoxDecoration(
-                                      color: isSelected ? (isDarkArea ? const Color(0xFF1E1B4B).withAlpha(40) : Colors.white.withAlpha(50)) : context.cardBorderColor,
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: Text(
-                                      '$count',
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.bold,
-                                        color: isSelected ? activeAreaFg : context.textSecondaryColor,
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                                ),
                               ),
-                              selected: isSelected,
-                              selectedColor: isDarkArea ? AppColors.brandBase : AppColors.brandPrimary,
-                              backgroundColor: context.cardColor,
-                              side: BorderSide(
-                                color: isSelected ? (isDarkArea ? AppColors.brandBase : AppColors.brandPrimary) : context.cardBorderColor,
-                              ),
-                              onSelected: (val) {
-                                if (val) provider.setSelectedArea(area);
-                              },
                             ),
                           );
                         }).toList(),
@@ -1139,32 +1106,35 @@ class TablesFloorScreen extends StatelessWidget {
   }
 
   Widget _buildAreaHeader(BuildContext context, String areaName, int tableCount) {
+    final isDark = context.isDarkMode;
     return Padding(
-      padding: const EdgeInsets.only(top: 10, bottom: 8),
+      padding: const EdgeInsets.only(top: 14, bottom: 8),
       child: Row(
         children: [
           Text(
             areaName,
             style: TextStyle(
               fontSize: 15,
-              fontWeight: FontWeight.bold,
-              color: context.textPrimaryColor,
+              fontWeight: FontWeight.w600,
+              color: isDark ? const Color(0xFFE5E7EB) : const Color(0xFF111827),
             ),
           ),
           const SizedBox(width: 8),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
             decoration: BoxDecoration(
-              color: context.cardColor,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: context.cardBorderColor),
+              color: isDark ? const Color(0xFF374151) : const Color(0xFFF1F5F9),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(
+                color: isDark ? const Color(0xFF4B5563) : const Color(0xFFCBD5E1),
+              ),
             ),
             child: Text(
-              '$tableCount Table${tableCount == 1 ? '' : 's'}',
+              '$tableCount Table',
               style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: context.textSecondaryColor,
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: isDark ? const Color(0xFFD1D5DB) : const Color(0xFF1F2937),
               ),
             ),
           ),
@@ -1408,87 +1378,105 @@ class TablesFloorScreen extends StatelessWidget {
                               ),
                             ),
 
-                            // Lock & Status Indicators
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (isAssignedToMe) ...[
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                                    margin: const EdgeInsets.only(right: 6),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFF16A34A).withAlpha(isDark ? 40 : 25),
-                                      borderRadius: BorderRadius.circular(6),
-                                      border: Border.all(color: const Color(0xFF16A34A)),
-                                    ),
-                                    child: const Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(Icons.person, size: 11, color: Color(0xFF16A34A)),
-                                        SizedBox(width: 3),
-                                        Text(
-                                          'My Table',
-                                          style: TextStyle(
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.bold,
-                                            color: Color(0xFF16A34A),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                                if (table.isLocked) ...[
-                                  Container(
-                                    padding: const EdgeInsets.all(5),
-                                    margin: const EdgeInsets.only(right: 6),
-                                    decoration: BoxDecoration(
-                                      color: table.isLockedByMe
-                                          ? const Color(0xFF3B82F6).withAlpha(30)
-                                          : const Color(0xFFF97316).withAlpha(30),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Icon(
-                                      Icons.lock,
-                                      size: 14,
-                                      color: table.isLockedByMe ? const Color(0xFF3B82F6) : const Color(0xFFF97316),
-                                    ),
-                                  ),
-                                ],
-                                if (isCalling) ...[
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                    margin: const EdgeInsets.only(right: 6),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.statusCalling.withAlpha(isDark ? 40 : 25),
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(color: AppColors.statusCalling.withAlpha(160)),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        const Icon(Icons.notifications_active, size: 12, color: AppColors.statusCalling),
-                                        const SizedBox(width: 4),
-                                        Text(
-                                          '${table.activeWaiterRequestsCount} Call${table.activeWaiterRequestsCount > 1 ? 's' : ''}',
-                                          style: const TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.bold,
-                                            color: AppColors.statusCalling,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                                StatusChip(
-                                  status: isCalling ? 'calling' : table.availableStatus,
-                                  showDot: true,
-                                ),
-                              ],
+                            const SizedBox(width: 8),
+
+                            // Primary Status Chip
+                            StatusChip(
+                              status: isCalling ? 'calling' : table.availableStatus,
+                              showDot: true,
                             ),
                           ],
                         ),
+
+                        // Secondary Status Badges (Safely wrapped across full width, no overflow)
+                        if (isAssignedToMe || table.isLocked || isCalling) ...[
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            children: [
+                              if (isAssignedToMe) ...[
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF16A34A).withAlpha(isDark ? 40 : 25),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(color: const Color(0xFF16A34A)),
+                                  ),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.person, size: 11, color: Color(0xFF16A34A)),
+                                      SizedBox(width: 3),
+                                      Text(
+                                        'My Table',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFF16A34A),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                              if (table.isLocked) ...[
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: table.isLockedByMe
+                                        ? const Color(0xFF3B82F6).withAlpha(30)
+                                        : const Color(0xFFF97316).withAlpha(30),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.lock,
+                                        size: 12,
+                                        color: table.isLockedByMe ? const Color(0xFF3B82F6) : const Color(0xFFF97316),
+                                      ),
+                                      const SizedBox(width: 3),
+                                      Text(
+                                        table.isLockedByMe ? 'Locked by you' : 'Locked',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          color: table.isLockedByMe ? const Color(0xFF3B82F6) : const Color(0xFFF97316),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                              if (isCalling) ...[
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.statusCalling.withAlpha(isDark ? 40 : 25),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(color: AppColors.statusCalling.withAlpha(160)),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.notifications_active, size: 12, color: AppColors.statusCalling),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        '${table.activeWaiterRequestsCount} Call${table.activeWaiterRequestsCount > 1 ? 's' : ''}',
+                                        style: const TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.bold,
+                                          color: AppColors.statusCalling,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ],
 
                         // Step 4: New Guest Order Banner (Requires Waiter Confirmation)
                         if (table.hasNewOrder) ...[
@@ -1625,54 +1613,55 @@ class TablesFloorScreen extends StatelessWidget {
                         Divider(color: context.cardBorderColor, height: 1),
                         const SizedBox(height: 10),
 
-                        // Bottom Action Row: Waiter + Order / KOT Actions
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        // Bottom Action Row: Waiter + Order / KOT Actions (Safe Wrap against narrow widths)
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            // Assigned Waiter Chip
-                            InkWell(
-                              onTap: () => _showAssignDialog(context, table),
-                              borderRadius: BorderRadius.circular(8),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                decoration: BoxDecoration(
+                            // Assigned Waiter Chip (Informative, no reassignment)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: table.waiterName != null
+                                    ? const Color(0xFF22C55E).withAlpha(isDark ? 40 : 20)
+                                    : context.surfaceColor,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
                                   color: table.waiterName != null
-                                      ? const Color(0xFF22C55E).withAlpha(isDark ? 40 : 20)
-                                      : context.surfaceColor,
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(
-                                    color: table.waiterName != null
-                                        ? const Color(0xFF22C55E).withAlpha(90)
-                                        : context.cardBorderColor,
-                                  ),
+                                      ? const Color(0xFF22C55E).withAlpha(90)
+                                      : context.cardBorderColor,
                                 ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.person_outline,
-                                      size: 14,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.person_outline,
+                                    size: 14,
+                                    color: table.waiterName != null ? const Color(0xFF16A34A) : context.textSecondaryColor,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    isAssignedToMe ? '⭐ You (Assigned)' : (table.waiterName ?? 'Unassigned'),
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
                                       color: table.waiterName != null ? const Color(0xFF16A34A) : context.textSecondaryColor,
                                     ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      table.waiterName ?? 'Assign Waiter',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: table.waiterName != null ? const Color(0xFF16A34A) : context.textSecondaryColor,
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ),
                             ),
 
                             // Order Actions
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              alignment: WrapAlignment.end,
                               children: [
-                                if (isCalling) ...[
+                                if (isCalling)
                                   ElevatedButton.icon(
                                     onPressed: () => _showTableOrdersSheet(context, table),
                                     icon: const Icon(Icons.notifications_active, size: 13),
@@ -1684,8 +1673,6 @@ class TablesFloorScreen extends StatelessWidget {
                                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                     ),
                                   ),
-                                  const SizedBox(width: 6),
-                                ],
                                 if (table.isOccupied) ...[
                                   OutlinedButton.icon(
                                     onPressed: () => _showTableOrdersSheet(context, table),
@@ -1697,7 +1684,6 @@ class TablesFloorScreen extends StatelessWidget {
                                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                     ),
                                   ),
-                                  const SizedBox(width: 6),
                                   OutlinedButton.icon(
                                     onPressed: () {
                                       Navigator.push(
@@ -1714,7 +1700,6 @@ class TablesFloorScreen extends StatelessWidget {
                                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                     ),
                                   ),
-                                  const SizedBox(width: 6),
                                 ],
                                 ElevatedButton.icon(
                                   onPressed: () => _startOrderForTable(context, table),
@@ -1751,6 +1736,7 @@ class TablesFloorScreen extends StatelessWidget {
   // =============================================================
   Widget _buildGridView(BuildContext context, List<DiningTableModel> tables) {
     final grouped = _groupByArea(tables);
+    final isDark = context.isDarkMode;
 
     return ListView(
       padding: const EdgeInsets.only(left: 16, right: 16, top: 8, bottom: 80),
@@ -1762,19 +1748,29 @@ class TablesFloorScreen extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _buildAreaHeader(context, areaName, areaTables.length),
-            GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                crossAxisSpacing: 12,
-                mainAxisSpacing: 12,
-                childAspectRatio: 0.63,
+            Container(
+              margin: const EdgeInsets.only(bottom: 16),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF1F2937) : const Color(0xFFF9FAFB),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: isDark ? const Color(0xFF374151) : const Color(0xFFE5E7EB),
+                ),
               ),
-              itemCount: areaTables.length,
-              itemBuilder: (context, idx) => _buildGridCard(context, areaTables[idx]),
+              child: GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  crossAxisSpacing: 10,
+                  mainAxisSpacing: 10,
+                  childAspectRatio: 0.55,
+                ),
+                itemCount: areaTables.length,
+                itemBuilder: (context, idx) => _buildGridCard(context, areaTables[idx]),
+              ),
             ),
-            const SizedBox(height: 10),
           ],
         );
       }).toList(),
@@ -1824,7 +1820,7 @@ class TablesFloorScreen extends StatelessWidget {
                   }
                 },
                 child: Padding(
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(10),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -1832,22 +1828,27 @@ class TablesFloorScreen extends StatelessWidget {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: _getStatusBgColor(table.availableStatus, isDark),
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: _getStatusBorderColor(table.availableStatus, isDark)),
-                            ),
-                            child: Text(
-                              table.tableCode,
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w900,
-                                color: _getStatusTextColor(table.availableStatus, isDark),
+                          Flexible(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: _getStatusBgColor(table.availableStatus, isDark),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: _getStatusBorderColor(table.availableStatus, isDark)),
+                              ),
+                              child: Text(
+                                table.tableCode,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w900,
+                                  color: _getStatusTextColor(table.availableStatus, isDark),
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
                           ),
+                          const SizedBox(width: 4),
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -1873,22 +1874,22 @@ class TablesFloorScreen extends StatelessWidget {
                               if (table.isLocked) ...[
                                 Icon(
                                   Icons.lock,
-                                  size: 13,
+                                  size: 12,
                                   color: table.isLockedByMe ? const Color(0xFF3B82F6) : const Color(0xFFF97316),
                                 ),
-                                const SizedBox(width: 4),
+                                const SizedBox(width: 3),
                               ],
                               StatusChip(status: isCalling ? 'calling' : table.availableStatus, showDot: false),
                             ],
                           ),
                         ],
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 6),
 
                       // Area & Seats
                       Text(
                         table.area,
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: context.textPrimaryColor),
+                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: context.textPrimaryColor),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -1896,12 +1897,12 @@ class TablesFloorScreen extends StatelessWidget {
                       Row(
                         children: [
                           Icon(Icons.people_outline, size: 12, color: context.textSecondaryColor),
-                          const SizedBox(width: 4),
+                          const SizedBox(width: 3),
                           Flexible(
                             child: Text(
                               '${table.capacity} Seats • ${table.isOccupied ? '${table.occupiedPaxTotal} Pax' : 'Vacant'}',
                               style: TextStyle(
-                                fontSize: 11,
+                                fontSize: 10.5,
                                 color: table.isOccupied ? (isDark ? const Color(0xFF60A5FA) : const Color(0xFF1D4ED8)) : context.textSecondaryColor,
                                 fontWeight: table.isOccupied ? FontWeight.w600 : FontWeight.normal,
                               ),
@@ -1914,54 +1915,55 @@ class TablesFloorScreen extends StatelessWidget {
 
                       // Running order pills on grid card (Matches Web)
                       if (table.runningOrders.isNotEmpty) ...[
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 4),
                         Wrap(
                           spacing: 4,
                           runSpacing: 4,
                           children: table.runningOrders.take(2).map((ord) {
                             final ordNo = ord is Map ? (ord['order_number'] ?? '#${ord['id']}') : '#Ord';
                             return Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
                               decoration: BoxDecoration(
                                 color: const Color(0xFF2563EB).withAlpha(isDark ? 40 : 20),
-                                borderRadius: BorderRadius.circular(6),
+                                borderRadius: BorderRadius.circular(5),
                                 border: Border.all(color: const Color(0xFF2563EB).withAlpha(80)),
                               ),
                               child: Text(
                                 '$ordNo',
-                                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF2563EB)),
+                                style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: Color(0xFF2563EB)),
                               ),
                             );
                           }).toList(),
                         ),
                       ],
 
-                      // Table status badges (Uncluttered, high-contrast, non-exclusive)
+                      // Table status badges (Uncluttered, compact, non-exclusive)
                       Builder(builder: (context) {
                         final statusBadges = <Widget>[];
 
                         if (isCalling) {
+                          final callColor = isDark ? const Color(0xFFF87171) : const Color(0xFFB91C1C);
                           statusBadges.add(
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
                               decoration: BoxDecoration(
-                                color: AppColors.statusCalling.withAlpha(isDark ? 50 : 25),
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(color: AppColors.statusCalling, width: 1.2),
+                                color: callColor.withAlpha(isDark ? 50 : 25),
+                                borderRadius: BorderRadius.circular(5),
+                                border: Border.all(color: callColor, width: 1),
                               ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Icon(Icons.notifications_active, size: 11, color: AppColors.statusCalling),
+                                  Icon(Icons.notifications_active, size: 10, color: callColor),
                                   const SizedBox(width: 3),
                                   Text(
                                     table.activeWaiterRequestsCount > 1
-                                        ? 'Call waiter (${table.activeWaiterRequestsCount})'
+                                        ? 'Call (${table.activeWaiterRequestsCount})'
                                         : 'Call waiter',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 9.5,
                                       fontWeight: FontWeight.w800,
-                                      color: AppColors.statusCalling,
+                                      color: callColor,
                                     ),
                                   ),
                                 ],
@@ -1971,25 +1973,26 @@ class TablesFloorScreen extends StatelessWidget {
                         }
 
                         if (table.hasBillRequested) {
+                          final billColor = isDark ? const Color(0xFFFDE047) : const Color(0xFF854D0E);
                           statusBadges.add(
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
                               decoration: BoxDecoration(
-                                color: const Color(0xFFEAB308).withAlpha(isDark ? 50 : 25),
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(color: const Color(0xFFEAB308), width: 1.2),
+                                color: billColor.withAlpha(isDark ? 50 : 25),
+                                borderRadius: BorderRadius.circular(5),
+                                border: Border.all(color: billColor, width: 1),
                               ),
-                              child: const Row(
+                              child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(Icons.receipt_long, size: 11, color: Color(0xFFEAB308)),
-                                  SizedBox(width: 3),
+                                  Icon(Icons.receipt_long, size: 10, color: billColor),
+                                  const SizedBox(width: 3),
                                   Text(
                                     'Get my bill',
                                     style: TextStyle(
                                       fontSize: 9.5,
                                       fontWeight: FontWeight.w800,
-                                      color: Color(0xFFEAB308),
+                                      color: billColor,
                                     ),
                                   ),
                                 ],
@@ -1999,27 +2002,28 @@ class TablesFloorScreen extends StatelessWidget {
                         }
 
                         if (table.hasNewOrder) {
+                          final orderColor = isDark ? const Color(0xFFFBBF24) : const Color(0xFFB45309);
                           statusBadges.add(
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
                               decoration: BoxDecoration(
-                                color: const Color(0xFFF59E0B).withAlpha(isDark ? 50 : 25),
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(color: const Color(0xFFF59E0B), width: 1.2),
+                                color: orderColor.withAlpha(isDark ? 50 : 25),
+                                borderRadius: BorderRadius.circular(5),
+                                border: Border.all(color: orderColor, width: 1),
                               ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Icon(Icons.flash_on, size: 11, color: Color(0xFFF59E0B)),
+                                  Icon(Icons.flash_on, size: 10, color: orderColor),
                                   const SizedBox(width: 3),
                                   Text(
                                     table.pendingConfirmationsCount > 1
-                                        ? 'New Order (${table.pendingConfirmationsCount})'
+                                        ? 'New (${table.pendingConfirmationsCount})'
                                         : 'New Order',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 9.5,
                                       fontWeight: FontWeight.w800,
-                                      color: Color(0xFFF59E0B),
+                                      color: orderColor,
                                     ),
                                   ),
                                 ],
@@ -2029,27 +2033,28 @@ class TablesFloorScreen extends StatelessWidget {
                         }
 
                         if (table.hasReadyFood) {
+                          final readyColor = isDark ? const Color(0xFF2DD4BF) : const Color(0xFF0F766E);
                           statusBadges.add(
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
                               decoration: BoxDecoration(
-                                color: const Color(0xFF0D9488).withAlpha(isDark ? 50 : 25),
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(color: const Color(0xFF0D9488), width: 1.2),
+                                color: readyColor.withAlpha(isDark ? 50 : 25),
+                                borderRadius: BorderRadius.circular(5),
+                                border: Border.all(color: readyColor, width: 1),
                               ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Icon(Icons.room_service, size: 11, color: Color(0xFF0D9488)),
+                                  Icon(Icons.room_service, size: 10, color: readyColor),
                                   const SizedBox(width: 3),
                                   Text(
                                     table.readyRoundsCount > 1
                                         ? 'Ready (${table.readyRoundsCount})'
                                         : 'Ready',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 9.5,
                                       fontWeight: FontWeight.w800,
-                                      color: Color(0xFF0D9488),
+                                      color: readyColor,
                                     ),
                                   ),
                                 ],
@@ -2061,7 +2066,7 @@ class TablesFloorScreen extends StatelessWidget {
                         if (statusBadges.isEmpty) return const SizedBox.shrink();
 
                         return Padding(
-                          padding: const EdgeInsets.only(top: 6),
+                          padding: const EdgeInsets.only(top: 5),
                           child: Wrap(
                             spacing: 4,
                             runSpacing: 4,
@@ -2075,7 +2080,7 @@ class TablesFloorScreen extends StatelessWidget {
                       // Waiter info
                       Container(
                         width: double.infinity,
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                         decoration: BoxDecoration(
                           color: context.surfaceColor,
                           borderRadius: BorderRadius.circular(6),
@@ -2085,15 +2090,15 @@ class TablesFloorScreen extends StatelessWidget {
                           children: [
                             Icon(
                               Icons.person_outline,
-                              size: 12,
+                              size: 11,
                               color: isAssignedToMe ? const Color(0xFF16A34A) : (table.waiterName != null ? const Color(0xFF16A34A) : context.textSecondaryColor),
                             ),
-                            const SizedBox(width: 4),
+                            const SizedBox(width: 3),
                             Expanded(
                               child: Text(
                                 isAssignedToMe ? '⭐ You (Assigned)' : (table.waiterName ?? 'Unassigned'),
                                 style: TextStyle(
-                                  fontSize: 11,
+                                  fontSize: 10.5,
                                   color: isAssignedToMe
                                       ? const Color(0xFF16A34A)
                                       : (table.waiterName != null ? (isDark ? const Color(0xFF4ADE80) : const Color(0xFF15803D)) : context.textSecondaryColor),
@@ -2106,104 +2111,81 @@ class TablesFloorScreen extends StatelessWidget {
                           ],
                         ),
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 6),
 
-                      // Action Buttons
-                      Row(
-                        children: [
-                          Expanded(
-                            child: SizedBox(
-                              height: 32,
-                              child: ElevatedButton.icon(
-                                onPressed: () async {
-                                  if (table.isCalling) {
-                                    _showTableOrdersSheet(context, table);
-                                  } else if (table.hasNewOrder) {
-                                    showModalBottomSheet(
-                                      context: context,
-                                      isScrollControlled: true,
-                                      backgroundColor: Colors.transparent,
-                                      builder: (_) => ConfirmKotSheet(specificTableId: table.id),
-                                    );
-                                  } else if (table.hasReadyFood) {
-                                    final ok = await context.read<TablesProvider>().markOrderServed(table.activeOrderId ?? table.id);
-                                    if (context.mounted && ok) {
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(
-                                          content: Text('✅ Table ${table.tableCode} items marked as served!'),
-                                          backgroundColor: const Color(0xFF059669),
-                                        ),
-                                      );
-                                    }
-                                  } else if (table.hasBillRequested) {
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(builder: (_) => BillScreen(orderId: table.activeOrderId ?? table.id)),
-                                    );
-                                  } else {
-                                    _startOrderForTable(context, table);
-                                  }
-                                },
-                                icon: Icon(
-                                  table.isCalling
-                                      ? Icons.notifications_active
-                                      : (table.hasNewOrder
-                                          ? Icons.flash_on
-                                          : table.hasReadyFood
-                                              ? Icons.check_circle_outline
-                                              : table.hasBillRequested
-                                                  ? Icons.receipt_long
-                                                  : (table.isOccupied ? Icons.add : Icons.restaurant_menu)),
-                                  size: 13,
-                                ),
-                                label: Text(
-                                  table.isCalling
-                                      ? 'Attend'
-                                      : (table.hasNewOrder
-                                          ? 'Review'
-                                          : table.hasReadyFood
-                                              ? 'Serve'
-                                              : table.hasBillRequested
-                                                  ? 'Bill'
-                                                  : (table.isOccupied ? '+KOT' : 'Order')),
-                                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
-                                ),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: table.isCalling
-                                      ? AppColors.statusCalling
-                                      : (table.hasNewOrder
-                                          ? const Color(0xFFF59E0B)
-                                          : table.hasReadyFood
-                                              ? const Color(0xFF0D9488)
-                                              : table.hasBillRequested
-                                                  ? const Color(0xFFEAB308)
-                                                  : AppColors.brandPrimary),
-                                  foregroundColor: Colors.white,
-                                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                ),
-                              ),
-                            ),
+                      // Action Button (Full width, no staff assignment)
+                      SizedBox(
+                        height: 32,
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          onPressed: () async {
+                            if (table.isCalling) {
+                              _showTableOrdersSheet(context, table);
+                            } else if (table.hasNewOrder) {
+                              showModalBottomSheet(
+                                context: context,
+                                isScrollControlled: true,
+                                backgroundColor: Colors.transparent,
+                                builder: (_) => ConfirmKotSheet(specificTableId: table.id),
+                              );
+                            } else if (table.hasReadyFood) {
+                              final ok = await context.read<TablesProvider>().markOrderServed(table.activeOrderId ?? table.id);
+                              if (context.mounted && ok) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text('✅ Table ${table.tableCode} items marked as served!'),
+                                    backgroundColor: const Color(0xFF059669),
+                                  ),
+                                );
+                              }
+                            } else if (table.hasBillRequested) {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(builder: (_) => BillScreen(orderId: table.activeOrderId ?? table.id)),
+                              );
+                            } else {
+                              _startOrderForTable(context, table);
+                            }
+                          },
+                          icon: Icon(
+                            table.isCalling
+                                ? Icons.notifications_active
+                                : (table.hasNewOrder
+                                    ? Icons.flash_on
+                                    : table.hasReadyFood
+                                        ? Icons.check_circle_outline
+                                        : table.hasBillRequested
+                                            ? Icons.receipt_long
+                                            : (table.isOccupied ? Icons.add : Icons.restaurant_menu)),
+                            size: 13,
                           ),
-                          const SizedBox(width: 6),
-                          SizedBox(
-                            height: 32,
-                            width: 32,
-                            child: IconButton(
-                              onPressed: () => _showAssignDialog(context, table),
-                              icon: const Icon(Icons.person_add_outlined, size: 15),
-                              tooltip: 'Assign Staff',
-                              style: IconButton.styleFrom(
-                                backgroundColor: context.surfaceColor,
-                                padding: EdgeInsets.zero,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(8),
-                                  side: BorderSide(color: context.cardBorderColor),
-                                ),
-                              ),
-                            ),
+                          label: Text(
+                            table.isCalling
+                                ? 'Attend'
+                                : (table.hasNewOrder
+                                    ? 'Review'
+                                    : table.hasReadyFood
+                                        ? 'Serve'
+                                        : table.hasBillRequested
+                                            ? 'Bill'
+                                            : (table.isOccupied ? '+KOT' : 'Order')),
+                            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold),
                           ),
-                        ],
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: table.isCalling
+                                ? AppColors.statusCalling
+                                : (table.hasNewOrder
+                                    ? const Color(0xFFF59E0B)
+                                    : table.hasReadyFood
+                                        ? const Color(0xFF0D9488)
+                                        : table.hasBillRequested
+                                            ? const Color(0xFFEAB308)
+                                            : AppColors.brandPrimary),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -2217,170 +2199,221 @@ class TablesFloorScreen extends StatelessWidget {
   }
 
   // =============================================================
-  // VIEW 3: WEB-STYLE LAYOUT VIEW (Floor Plan Tiles Grouped by Area)
+  // VIEW 3: WEB-STYLE TABLE LAYOUT VIEW (Exact match to website)
   // =============================================================
   Widget _buildLayoutView(BuildContext context, List<DiningTableModel> tables) {
     final grouped = _groupByArea(tables);
+    final isDark = context.isDarkMode;
 
-    return ListView(
-      padding: const EdgeInsets.only(left: 16, right: 16, top: 8, bottom: 80),
-      children: grouped.entries.map((entry) {
-        final areaName = entry.key;
-        final areaTables = entry.value;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Website responsive columns: grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8
+        final crossAxisCount = constraints.maxWidth > 900
+            ? 6
+            : (constraints.maxWidth > 600 ? 4 : 3);
+        // Website min-h-[4.5rem] (~72px): aspect ratio 1.35 gives ~74px height on mobile
+        final childAspectRatio = constraints.maxWidth > 600 ? 1.4 : 1.35;
 
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildAreaHeader(context, areaName, areaTables.length),
-            GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 3,
-                crossAxisSpacing: 10,
-                mainAxisSpacing: 10,
-                childAspectRatio: 1.0,
-              ),
-              itemCount: areaTables.length,
-              itemBuilder: (context, idx) => _buildLayoutTile(context, areaTables[idx]),
-            ),
-            const SizedBox(height: 10),
-          ],
+        return ListView(
+          padding: const EdgeInsets.only(left: 16, right: 16, top: 8, bottom: 80),
+          children: grouped.entries.map((entry) {
+            final areaName = entry.key;
+            final areaTables = entry.value;
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildAreaHeader(context, areaName, areaTables.length),
+                // Website Area Box Container: rounded-lg border border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-800 p-3
+                Container(
+                  margin: const EdgeInsets.only(bottom: 16),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF1F2937) : const Color(0xFFF9FAFB),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: isDark ? const Color(0xFF374151) : const Color(0xFFE5E7EB),
+                    ),
+                  ),
+                  child: GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: crossAxisCount,
+                      crossAxisSpacing: 8,
+                      mainAxisSpacing: 8,
+                      childAspectRatio: childAspectRatio,
+                    ),
+                    itemCount: areaTables.length,
+                    itemBuilder: (context, idx) => _buildLayoutTile(context, areaTables[idx]),
+                  ),
+                ),
+              ],
+            );
+          }).toList(),
         );
-      }).toList(),
+      },
     );
   }
 
   Widget _buildLayoutTile(BuildContext context, DiningTableModel table) {
     final isDark = context.isDarkMode;
     final isCalling = table.isCalling;
+    final isLocked = table.isLocked;
+    final isLockedByMe = table.isLockedByMe;
 
-    return InkWell(
-      onTap: () {
-        if (table.isOccupied) {
-          _showTableOrdersSheet(context, table);
-        } else {
-          _startOrderForTable(context, table);
-        }
-      },
-      borderRadius: BorderRadius.circular(12),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        decoration: BoxDecoration(
-          color: _getStatusBgColor(table.availableStatus, isDark),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isCalling ? AppColors.statusCalling : _getStatusBorderColor(table.availableStatus, isDark),
-            width: isCalling ? 2.5 : 2,
+    Color bgColor;
+    Color borderColor;
+    Color textColor;
+
+    // Website Tailwind color mappings:
+    // Available: border-green-300 bg-green-100
+    // Running: border-blue-300 bg-blue-100
+    // Reserved: border-red-300 bg-red-100
+    // Locked: border-orange-300 bg-orange-100 (or border-blue-300 bg-blue-100 opacity-90 if locked by me)
+    if (isLocked) {
+      if (isLockedByMe) {
+        bgColor = isDark ? const Color(0xFF1E3A8A).withAlpha(140) : const Color(0xFFDBEAFE);
+        borderColor = isDark ? const Color(0xFF3B82F6) : const Color(0xFF93C5FD);
+        textColor = isDark ? const Color(0xFF93C5FD) : const Color(0xFF1E40AF);
+      } else {
+        bgColor = isDark ? const Color(0xFF7C2D12).withAlpha(140) : const Color(0xFFFFEDD5);
+        borderColor = isDark ? const Color(0xFFEA580C) : const Color(0xFFFDBA74);
+        textColor = isDark ? const Color(0xFFFDBA74) : const Color(0xFF9A3412);
+      }
+    } else if (table.isReserved) {
+      bgColor = isDark ? const Color(0xFF7F1D1D).withAlpha(140) : const Color(0xFFFEE2E2);
+      borderColor = isDark ? const Color(0xFFEF4444) : const Color(0xFFFCA5A5);
+      textColor = isDark ? const Color(0xFFFCA5A5) : const Color(0xFF991B1B);
+    } else if (table.isRunning || table.isOccupied) {
+      bgColor = isDark ? const Color(0xFF1E3A8A).withAlpha(140) : const Color(0xFFDBEAFE);
+      borderColor = isDark ? const Color(0xFF3B82F6) : const Color(0xFF93C5FD);
+      textColor = isDark ? const Color(0xFF93C5FD) : const Color(0xFF1E40AF);
+    } else {
+      // Available
+      bgColor = isDark ? const Color(0xFF064E3B).withAlpha(140) : const Color(0xFFDCFCE7);
+      borderColor = isDark ? const Color(0xFF059669) : const Color(0xFF86EFAC);
+      textColor = isDark ? const Color(0xFF86EFAC) : const Color(0xFF166534);
+    }
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () {
+          if (table.isOccupied) {
+            _showTableOrdersSheet(context, table);
+          } else {
+            _startOrderForTable(context, table);
+          }
+        },
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          decoration: BoxDecoration(
+            color: bgColor,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: borderColor, width: 2.0),
           ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withAlpha(isDark ? 40 : 10),
-              blurRadius: 4,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Stack(
-          children: [
-            // Centered Table Code & Seats
-            Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    table.tableCode,
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w900,
-                      color: _getStatusTextColor(table.availableStatus, isDark),
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${table.capacity} Seats',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: _getStatusTextColor(table.availableStatus, isDark).withAlpha(180),
-                    ),
-                  ),
-                  if (table.isOccupied)
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+          child: Stack(
+            children: [
+              Center(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
                     Text(
-                      'Running (${table.occupiedPaxTotal}p)',
+                      table.tableCode,
                       style: TextStyle(
-                        fontSize: 9,
+                        fontSize: 15,
                         fontWeight: FontWeight.bold,
-                        color: isDark ? const Color(0xFF60A5FA) : const Color(0xFF1D4ED8),
+                        color: textColor,
                       ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                ],
-              ),
-            ),
-
-            // Lock icon overlay
-            if (table.isLocked)
-              Positioned(
-                top: 6,
-                right: 6,
-                child: Icon(
-                  Icons.lock,
-                  size: 13,
-                  color: table.isLockedByMe ? const Color(0xFF3B82F6) : const Color(0xFFF97316),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${table.capacity} Seat(s)',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w500,
+                        color: textColor.withAlpha(220),
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
                 ),
               ),
-
-            // Call notification indicator
-            if (isCalling)
-              const Positioned(
-                top: 6,
-                left: 6,
-                child: Icon(
-                  Icons.notifications_active,
-                  size: 14,
-                  color: AppColors.statusCalling,
-                ),
-              )
-            else if (table.hasNewOrder)
-              Positioned(
-                top: 6,
-                left: 6,
-                child: Container(
-                  padding: const EdgeInsets.all(2),
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFF59E0B),
-                    shape: BoxShape.circle,
+              // Corner badges for live alert events (waiter app operational awareness)
+              if (isCalling)
+                Positioned(
+                  top: 0,
+                  right: 0,
+                  child: PulsingBadge(
+                    isPulsing: true,
+                    pulseColor: AppColors.statusCalling,
+                    child: Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: const BoxDecoration(
+                        color: AppColors.statusCalling,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.notifications_active, size: 8, color: Colors.white),
+                    ),
                   ),
-                  child: const Icon(Icons.flash_on, size: 10, color: Colors.white),
-                ),
-              )
-            else if (table.hasReadyFood)
-              Positioned(
-                top: 6,
-                left: 6,
-                child: Container(
-                  padding: const EdgeInsets.all(2),
-                  decoration: const BoxDecoration(
-                    color: Color(0xFF0D9488),
-                    shape: BoxShape.circle,
+                )
+              else if (table.hasNewOrder)
+                Positioned(
+                  top: 0,
+                  right: 0,
+                  child: Container(
+                    padding: const EdgeInsets.all(2),
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFF59E0B),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.flash_on, size: 8, color: Colors.white),
                   ),
-                  child: const Icon(Icons.check, size: 10, color: Colors.white),
-                ),
-              )
-            else if (table.hasBillRequested)
-              Positioned(
-                top: 6,
-                left: 6,
-                child: Container(
-                  padding: const EdgeInsets.all(2),
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFEAB308),
-                    shape: BoxShape.circle,
+                )
+              else if (table.hasReadyFood)
+                Positioned(
+                  top: 0,
+                  right: 0,
+                  child: Container(
+                    padding: const EdgeInsets.all(2),
+                    decoration: const BoxDecoration(
+                      color: Color(0xFF0D9488),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.check, size: 8, color: Colors.white),
                   ),
-                  child: const Icon(Icons.receipt_long, size: 10, color: Colors.white),
+                )
+              else if (table.hasBillRequested)
+                Positioned(
+                  top: 0,
+                  right: 0,
+                  child: Container(
+                    padding: const EdgeInsets.all(2),
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFEAB308),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.receipt_long, size: 8, color: Colors.black87),
+                  ),
+                )
+              else if (isLocked)
+                Positioned(
+                  top: 0,
+                  right: 0,
+                  child: Icon(
+                    Icons.lock,
+                    size: 10,
+                    color: textColor,
+                  ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -2406,7 +2439,7 @@ class TablesFloorScreen extends StatelessWidget {
         right: isLast ? const Radius.circular(9) : Radius.zero,
       ),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
         decoration: BoxDecoration(
           color: isSelected ? activeBg : Colors.transparent,
           borderRadius: BorderRadius.horizontal(

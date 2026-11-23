@@ -1,15 +1,31 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
+import '../../core/services/storage_service.dart';
 import '../../models/order_model.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/orders_provider.dart';
 import '../../widgets/empty_state_view.dart';
 import '../../widgets/order_card.dart';
 import 'order_details_dialog.dart';
-import 'reassign_waiter_dialog.dart';
 
 class OrdersTab extends StatelessWidget {
   const OrdersTab({super.key});
+
+  void _claimOrder(BuildContext context, OrderModel order) async {
+    final myWaiterId = StorageService.instance.waiterUser?.id ?? context.read<AuthProvider>().currentWaiter?.id;
+    if (myWaiterId == null) return;
+    final provider = context.read<OrdersProvider>();
+    final success = await provider.updateOrderWaiter(order.id, myWaiterId);
+    if (context.mounted && success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('✅ Order #${order.orderNumber} claimed!'),
+          backgroundColor: const Color(0xFF059669),
+        ),
+      );
+    }
+  }
 
   void _showOrderDetails(BuildContext context, OrderModel order) {
     final provider = context.read<OrdersProvider>();
@@ -19,15 +35,8 @@ class OrdersTab extends StatelessWidget {
         order: order,
         onAccept: () => provider.acceptOrder(order.uuid),
         onDecline: () => provider.declineOrder(order.uuid),
-        onReassign: () => _showReassignDialog(context, order),
+        onClaim: order.waiterId == null ? () => _claimOrder(context, order) : null,
       ),
-    );
-  }
-
-  void _showReassignDialog(BuildContext context, OrderModel order) {
-    showDialog(
-      context: context,
-      builder: (_) => ReassignWaiterDialog(order: order),
     );
   }
 
@@ -116,7 +125,7 @@ class OrdersTab extends StatelessWidget {
                                   onTap: () => _showOrderDetails(context, ord),
                                   onAccept: () => provider.acceptOrder(ord.uuid),
                                   onDecline: () => provider.declineOrder(ord.uuid),
-                                  onReassignWaiter: () => _showReassignDialog(context, ord),
+                                  onReassignWaiter: ord.waiterId == null ? () => _claimOrder(context, ord) : null,
                                 );
                               },
                             ),

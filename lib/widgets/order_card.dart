@@ -284,28 +284,60 @@ class OrderCard extends StatelessWidget {
                 Row(
                   children: [
                     Expanded(
-                      child: OutlinedButton(
-                        onPressed: onDecline,
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.statusDeclined,
-                          side: const BorderSide(color: AppColors.statusDeclined),
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      flex: 2,
+                      child: SizedBox(
+                        height: 44,
+                        child: OutlinedButton.icon(
+                          onPressed: onDecline,
+                          icon: const Icon(
+                            Icons.close_rounded,
+                            size: 16,
+                            color: Color(0xFFF59E0B),
+                          ),
+                          label: const FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              'Decline',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                                color: Color(0xFFF59E0B),
+                              ),
+                            ),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFFF59E0B),
+                            backgroundColor: const Color(0xFFF59E0B).withAlpha(isDark ? 40 : 25),
+                            side: const BorderSide(
+                              color: Color(0xFFF59E0B),
+                              width: 1.5,
+                            ),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                          ),
                         ),
-                        child: const Text('Decline', style: TextStyle(fontWeight: FontWeight.w600)),
                       ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: ElevatedButton(
-                        onPressed: onAccept,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: isDark ? AppColors.statusCompleted : const Color(0xFF059669),
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      flex: 3,
+                      child: SizedBox(
+                        height: 44,
+                        child: ElevatedButton.icon(
+                          onPressed: onAccept,
+                          icon: const Icon(Icons.check_circle_outline, size: 17),
+                          label: const FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text('Accept', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF059669),
+                            foregroundColor: Colors.white,
+                            elevation: 1,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                          ),
                         ),
-                        child: const Text('Accept', style: TextStyle(fontWeight: FontWeight.w600)),
                       ),
                     ),
                   ],

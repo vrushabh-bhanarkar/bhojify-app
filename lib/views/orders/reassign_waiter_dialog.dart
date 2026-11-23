@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
+import '../../core/services/storage_service.dart';
 import '../../models/order_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/orders_provider.dart';
@@ -25,6 +26,17 @@ class _ReassignWaiterDialogState extends State<ReassignWaiterDialog> {
   }
 
   void _save() async {
+    final myWaiterId = StorageService.instance.waiterUser?.id ?? context.read<AuthProvider>().currentWaiter?.id;
+    if (_selectedWaiterId != myWaiterId && _selectedWaiterId != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('⚠️ Waiters cannot assign or reassign orders to other staff members.'),
+          backgroundColor: Color(0xFFEF4444),
+        ),
+      );
+      return;
+    }
+
     setState(() => _isSaving = true);
     final ordersProvider = context.read<OrdersProvider>();
     final success = await ordersProvider.updateOrderWaiter(
@@ -49,7 +61,9 @@ class _ReassignWaiterDialogState extends State<ReassignWaiterDialog> {
   @override
   Widget build(BuildContext context) {
     final availableWaiters = context.watch<AuthProvider>().availableWaiters;
+    final myWaiterId = StorageService.instance.waiterUser?.id ?? context.read<AuthProvider>().currentWaiter?.id;
     final isDark = context.isDarkMode;
+    final isAssignedToOther = widget.order.waiterId != null && widget.order.waiterId != myWaiterId;
 
     return Dialog(
       backgroundColor: context.surfaceColor,
@@ -72,7 +86,9 @@ class _ReassignWaiterDialogState extends State<ReassignWaiterDialog> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Reassign Waiter: ${widget.order.orderNumber}',
+                    widget.order.waiterName != null
+                        ? 'Order Assignment: ${widget.order.orderNumber}'
+                        : 'Claim Order: ${widget.order.orderNumber}',
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
@@ -89,9 +105,38 @@ class _ReassignWaiterDialogState extends State<ReassignWaiterDialog> {
               'Table: ${widget.order.tableNumber} • Currently: ${widget.order.waiterName ?? 'Unassigned'}',
               style: TextStyle(fontSize: 12, color: context.textSecondaryColor),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
+
+            if (isAssignedToOther) ...[
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEF4444).withAlpha(isDark ? 30 : 15),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFFEF4444).withAlpha(80)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.info_outline, size: 16, color: Color(0xFFEF4444)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Waiters cannot reassign orders to other staff members. Only managers can reassign active orders.',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: isDark ? const Color(0xFFFCA5A5) : const Color(0xFFB91C1C),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+
             Text(
-              'Select Waiter:',
+              'Assigned Staff:',
               style: TextStyle(fontWeight: FontWeight.w600, color: context.textPrimaryColor),
             ),
             const SizedBox(height: 8),
@@ -101,7 +146,9 @@ class _ReassignWaiterDialogState extends State<ReassignWaiterDialog> {
               child: RadioGroup<int>(
                 groupValue: _selectedWaiterId,
                 onChanged: (val) {
-                  setState(() => _selectedWaiterId = val);
+                  if (!isAssignedToOther) {
+                    setState(() => _selectedWaiterId = val);
+                  }
                 },
                 child: ListView.builder(
                   shrinkWrap: true,
@@ -109,6 +156,7 @@ class _ReassignWaiterDialogState extends State<ReassignWaiterDialog> {
                   itemBuilder: (context, index) {
                     final waiter = availableWaiters[index];
                     final isSelected = _selectedWaiterId == waiter.id;
+                    final isMe = waiter.id == myWaiterId;
 
                     return RadioListTile<int>(
                       value: waiter.id,
@@ -118,7 +166,7 @@ class _ReassignWaiterDialogState extends State<ReassignWaiterDialog> {
                             : context.textMutedColor,
                       ),
                       title: Text(
-                        waiter.name,
+                        '${waiter.name}${isMe ? ' (You)' : ''}',
                         style: TextStyle(
                           fontWeight: FontWeight.w600,
                           color: context.textPrimaryColor,
@@ -145,7 +193,9 @@ class _ReassignWaiterDialogState extends State<ReassignWaiterDialog> {
                 ),
                 const SizedBox(width: 10),
                 ElevatedButton(
-                  onPressed: _isSaving ? null : _save,
+                  onPressed: (_isSaving || isAssignedToOther || (_selectedWaiterId != myWaiterId && _selectedWaiterId != null))
+                      ? null
+                      : _save,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: isDark ? AppColors.brandBase : AppColors.brandPrimary,
                     foregroundColor: isDark ? const Color(0xFF1E1B4B) : Colors.white,
@@ -157,7 +207,7 @@ class _ReassignWaiterDialogState extends State<ReassignWaiterDialog> {
                           height: 16,
                           child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                         )
-                      : const Text('Confirm Reassign'),
+                      : Text(widget.order.waiterId == null ? 'Claim Order' : 'Save'),
                 ),
               ],
             ),

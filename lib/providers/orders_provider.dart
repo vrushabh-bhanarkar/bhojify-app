@@ -20,6 +20,8 @@ class OrdersProvider extends ChangeNotifier {
   final Set<String> _notifiedOrderKeys = {};
   int _consecutiveFailures = 0;
   void Function(OrderModel)? onNewOrder;
+  void Function(OrderModel)? onNewOrderWaitingConfirmation;
+  void Function(OrderModel)? onFoodReady;
 
   bool get _canFetch =>
       _storage.waiterUser != null &&
@@ -42,8 +44,20 @@ class OrdersProvider extends ChangeNotifier {
     if (myWaiterId == null) return true;
     if (o.waiterId == myWaiterId) return true;
     if (o.waiterId != null && o.waiterId != myWaiterId) return false;
+
+    // Table-level assignment to current waiter
+    if (o.tableId > 0) {
+      final tblWid = ApiClient.getWaiterForTable(o.tableId);
+      final tblBwid = ApiClient.getBackupWaiterForTable(o.tableId);
+      if (tblWid == myWaiterId || tblBwid == myWaiterId) {
+        return true;
+      }
+    }
+
     // o.waiterId is null (unassigned floor order)
-    if (allowPendingUnassigned && o.isPendingAcceptance) return true;
+    if (allowPendingUnassigned && (o.isPendingAcceptance || o.isWaitingConfirmation)) {
+      return true;
+    }
     return false;
   }
 
@@ -144,7 +158,7 @@ class OrdersProvider extends ChangeNotifier {
       final list = await _api.getRecentOrders();
       _consecutiveFailures = 0;
 
-      // Trigger audio alert when a new order assignment needs acceptance
+      // 1. Trigger audio alert when a new order assignment needs acceptance
       final unacceptedList = list.where((o) => isOrderForCurrentWaiter(o, allowPendingUnassigned: true) && o.isPendingAcceptance).toList();
       final newUnacceptedOrders = unacceptedList.where((o) {
         final key = o.uuid.isNotEmpty ? o.uuid : o.id.toString();
@@ -167,8 +181,28 @@ class OrdersProvider extends ChangeNotifier {
       }
       _lastKnownUnacceptedCount = unacceptedList.length;
 
-      // Check for ready to serve orders
-      final readyList = list.where((o) => isOrderForCurrentWaiter(o) && o.isReadyToServe).toList();
+      // 2. Trigger audio alert when a new order round is waiting for confirmation
+      final waitingList = list.where((o) => isOrderForCurrentWaiter(o, allowPendingUnassigned: true) && o.isWaitingConfirmation).toList();
+      final newWaitingOrders = waitingList.where((o) {
+        final key = 'conf_${o.uuid.isNotEmpty ? o.uuid : o.id}';
+        return !_notifiedOrderKeys.contains(key);
+      }).toList();
+
+      if (newWaitingOrders.isNotEmpty) {
+        _audio.playOrderAlert();
+        for (final ord in newWaitingOrders) {
+          final key = 'conf_${ord.uuid.isNotEmpty ? ord.uuid : ord.id}';
+          _notifiedOrderKeys.add(key);
+          onNewOrderWaitingConfirmation?.call(ord);
+        }
+      }
+      for (final o in waitingList) {
+        final key = 'conf_${o.uuid.isNotEmpty ? o.uuid : o.id}';
+        _notifiedOrderKeys.add(key);
+      }
+
+      // 3. Check for ready to serve orders
+      final readyList = list.where((o) => isOrderForCurrentWaiter(o, allowPendingUnassigned: true) && o.isReadyToServe).toList();
       final newReadyOrders = readyList.where((o) {
         final key = 'ready_${o.uuid.isNotEmpty ? o.uuid : o.id}';
         return !_notifiedOrderKeys.contains(key);
@@ -180,7 +214,12 @@ class OrdersProvider extends ChangeNotifier {
         for (final ord in newReadyOrders) {
           final key = 'ready_${ord.uuid.isNotEmpty ? ord.uuid : ord.id}';
           _notifiedOrderKeys.add(key);
+          onFoodReady?.call(ord);
         }
+      }
+      for (final o in readyList) {
+        final key = 'ready_${o.uuid.isNotEmpty ? o.uuid : o.id}';
+        _notifiedOrderKeys.add(key);
       }
 
       _allOrders = List<OrderModel>.from(list);
@@ -287,6 +326,12 @@ class OrdersProvider extends ChangeNotifier {
       await fetchOrders(isSilent: true);
     }
     return success;
+  }
+
+  @visibleForTesting
+  void setOrdersForTesting(List<OrderModel> orders) {
+    _allOrders = orders;
+    notifyListeners();
   }
 
   @override

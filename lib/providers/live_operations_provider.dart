@@ -67,12 +67,13 @@ class LiveOperationsProvider extends ChangeNotifier {
     final raw = _summary?.readyToServe ?? [];
     final myWaiterId = _storage.waiterUser?.id;
     if (myWaiterId == null) return raw;
+    final hasAssigned = ApiClient.hasAnyTableAssigned(myWaiterId);
     return raw
         .where((item) => ApiClient.isOrderBelongingToWaiter(
               item.orderId,
               myWaiterId,
               tableId: item.tableId,
-              allowUnassigned: false,
+              allowUnassigned: !hasAssigned,
             ))
         .toList();
   }
@@ -81,12 +82,13 @@ class LiveOperationsProvider extends ChangeNotifier {
     final raw = _summary?.needsConfirmation ?? [];
     final myWaiterId = _storage.waiterUser?.id;
     if (myWaiterId == null) return raw;
+    final hasAssigned = ApiClient.hasAnyTableAssigned(myWaiterId);
     return raw
         .where((item) => ApiClient.isOrderBelongingToWaiter(
               item.orderId,
               myWaiterId,
               tableId: item.tableId,
-              allowUnassigned: true,
+              allowUnassigned: !hasAssigned,
             ))
         .toList();
   }
@@ -145,16 +147,47 @@ class LiveOperationsProvider extends ChangeNotifier {
     try {
       final res = await _api.getNotificationsSummary();
       if (res != null) {
-        _summary = res;
         final myWaiterId = _storage.waiterUser?.id;
+        final hasAssigned = ApiClient.hasAnyTableAssigned(myWaiterId);
+
+        // Merge pending confirmations directly if summary endpoint returned empty list
+        var confList = List<NeedsConfirmationItem>.from(res.needsConfirmation);
+        if (confList.isEmpty) {
+          try {
+            final pending = await _api.getPendingConfirmations();
+            for (final p in pending.where((p) => p.isWaitingConfirmation)) {
+              confList.add(
+                NeedsConfirmationItem(
+                  kotId: p.kotId > 0 ? p.kotId : p.id,
+                  orderId: p.orderId,
+                  tableId: p.tableId,
+                  tableCode: p.tableNumber,
+                  waitingSeconds: DateTime.now().difference(p.createdAt).inSeconds.clamp(0, 86400),
+                  receivedAt: p.createdAt,
+                ),
+              );
+            }
+          } catch (_) {}
+        }
+
+        _summary = NotificationSummaryModel(
+          callWaiterCount: res.callWaiterCount,
+          requestBillCount: res.requestBillCount,
+          needsConfirmationCount: confList.length > res.needsConfirmationCount ? confList.length : res.needsConfirmationCount,
+          readyToServeCount: res.readyToServeCount,
+          readyToServe: res.readyToServe,
+          needsConfirmation: confList,
+          requests: res.requests,
+          serverTime: res.serverTime,
+        );
 
         // 1. Detect New Ready-to-Serve Food Items (filtered for this waiter)
-        for (final item in res.readyToServe) {
+        for (final item in _summary!.readyToServe) {
           final isForMe = ApiClient.isOrderBelongingToWaiter(
             item.orderId,
             myWaiterId,
             tableId: item.tableId,
-            allowUnassigned: false,
+            allowUnassigned: !hasAssigned,
           );
           if (!isForMe) continue;
 
@@ -184,7 +217,7 @@ class LiveOperationsProvider extends ChangeNotifier {
         }
 
         // Clean up resolved ready KOTs
-        final activeReadyKotIds = res.readyToServe.map((e) => e.kotId).toSet();
+        final activeReadyKotIds = _summary!.readyToServe.map((e) => e.kotId).toSet();
         _notifiedReadyKotIds.removeWhere((id) => !activeReadyKotIds.contains(id));
         for (final notif in _notifications) {
           if (notif.type == LiveOpType.foodReady && notif.kotId != null && !activeReadyKotIds.contains(notif.kotId)) {
@@ -193,12 +226,12 @@ class LiveOperationsProvider extends ChangeNotifier {
         }
 
         // 2. Detect New Needs-Confirmation Orders (filtered for this waiter)
-        for (final item in res.needsConfirmation) {
+        for (final item in _summary!.needsConfirmation) {
           final isForMe = ApiClient.isOrderBelongingToWaiter(
             item.orderId,
             myWaiterId,
             tableId: item.tableId,
-            allowUnassigned: true,
+            allowUnassigned: !hasAssigned,
           );
           if (!isForMe) continue;
 
@@ -224,7 +257,7 @@ class LiveOperationsProvider extends ChangeNotifier {
           }
         }
 
-        final activeConfKotIds = res.needsConfirmation.map((e) => e.kotId).toSet();
+        final activeConfKotIds = _summary!.needsConfirmation.map((e) => e.kotId).toSet();
         _notifiedConfirmationKotIds.removeWhere((id) => !activeConfKotIds.contains(id));
         for (final notif in _notifications) {
           if (notif.type == LiveOpType.needsConfirmation && notif.kotId != null && !activeConfKotIds.contains(notif.kotId)) {

@@ -13,6 +13,7 @@ import 'package:pos_waiter_app/models/waiter_model.dart';
 import 'package:pos_waiter_app/models/waiter_request_model.dart';
 import 'package:pos_waiter_app/models/order_model.dart';
 import 'package:pos_waiter_app/models/table_model.dart';
+import 'package:pos_waiter_app/models/notification_summary_model.dart';
 import 'package:pos_waiter_app/models/menu_item_model.dart';
 import 'package:pos_waiter_app/providers/auth_provider.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -40,6 +41,7 @@ import 'package:pos_waiter_app/models/pending_confirmation_model.dart';
 import 'package:pos_waiter_app/models/bill_model.dart';
 import 'package:pos_waiter_app/views/orders/bill_screen.dart';
 import 'package:pos_waiter_app/widgets/confirm_kot_sheet.dart';
+import 'package:pos_waiter_app/views/orders/order_details_dialog.dart';
 import 'package:pos_waiter_app/main.dart';
 
 void main() {
@@ -51,6 +53,7 @@ void main() {
     AudioService.disableForTesting = true;
     final storage = await StorageService.init();
     await storage.setThemeMode('dark');
+    ApiClient.instance.resetMockPayments();
   });
 
   group('API Endpoints Mapping Tests', () {
@@ -606,6 +609,35 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(settingsProvider.themeMode, equals(ThemeMode.light));
+    });
+
+    testWidgets('SettingsScreen builds cleanly with pollInterval of 60s without dropdown assertion failure', (tester) async {
+      final settingsProvider = SettingsProvider();
+      await settingsProvider.setPollInterval(60);
+      final authProvider = AuthProvider();
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: settingsProvider),
+            ChangeNotifierProvider.value(value: authProvider),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: settingsProvider.themeMode,
+            home: const SettingsScreen(),
+          ),
+        ),
+      );
+
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(SettingsScreen), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Sync Frequency'), 500);
+      expect(find.text('Sync Frequency'), findsOneWidget);
+      expect(find.text('60s (Slow)'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 
@@ -1967,6 +1999,587 @@ void main() {
       final billFinal = await provider.getOrderBill(102);
       expect(billFinal, isNotNull);
       expect(billFinal!.isFullyPaid, isTrue);
+    });
+
+    testWidgets('CartBottomSheet renders full-width Send to Kitchen button and total breakdown', (tester) async {
+      tester.view.physicalSize = const Size(360 * 2, 740 * 2);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final posProvider = PosMenuProvider(autoLoad: false);
+      final tablesProvider = TablesProvider(autoLoad: false);
+      final dummyItem = MenuItemModel(
+        id: 999,
+        name: 'Crispy Veg Spring Roll',
+        price: 180.0,
+        categoryId: 1,
+        isAvailable: true,
+      );
+      posProvider.addToCart(dummyItem);
+      posProvider.setSelectedTable(DiningTableModel(
+        id: 1,
+        tableNumber: 'T-10',
+        tableCode: 'T-10',
+        area: 'Indoor',
+        capacity: 4,
+        availableStatus: 'running',
+      ));
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<PosMenuProvider>.value(value: posProvider),
+            ChangeNotifierProvider<TablesProvider>.value(value: tablesProvider),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: CartBottomSheet(),
+            ),
+          ),
+        ),
+      );
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('Send to Kitchen'), findsOneWidget);
+      expect(find.textContaining('Total Bill'), findsOneWidget);
+      expect(find.text('Table T-10'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('TablesFloorScreen Grid View renders without any RenderFlex overflow on 360x780 mobile screen with all badges active', (tester) async {
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final storage = StorageService.instance;
+      await storage.setDemoMode(true);
+      await storage.setWaiterUser(const WaiterModel(id: 1, name: 'Rahul Sharma', email: 'rahul@gmail.com'));
+
+      final tablesProvider = TablesProvider(autoLoad: false);
+      tablesProvider.setViewType(TableViewType.grid);
+      final reqProvider = WaiterRequestsProvider(autoLoad: false);
+      final posMenu = PosMenuProvider(autoLoad: false);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: tablesProvider),
+            ChangeNotifierProvider.value(value: reqProvider),
+            ChangeNotifierProvider.value(value: posMenu),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: TablesFloorScreen(),
+            ),
+          ),
+        ),
+      );
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byType(TablesFloorScreen), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('TablesFloorScreen renders cleanly without RenderFlex overflow on ultra-narrow 320x640 mobile screen', (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final storage = StorageService.instance;
+      await storage.setDemoMode(true);
+      await storage.setWaiterUser(const WaiterModel(id: 1, name: 'Rahul Sharma', email: 'rahul@gmail.com'));
+
+      final tablesProvider = TablesProvider(autoLoad: false);
+      final reqProvider = WaiterRequestsProvider(autoLoad: false);
+      final posMenu = PosMenuProvider(autoLoad: false);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: tablesProvider),
+            ChangeNotifierProvider.value(value: reqProvider),
+            ChangeNotifierProvider.value(value: posMenu),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: TablesFloorScreen(),
+            ),
+          ),
+        ),
+      );
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byType(TablesFloorScreen), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('TablesFloorScreen List View renders without any RenderFlex overflow on 360x780 mobile screen with all badges active', (tester) async {
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final storage = StorageService.instance;
+      await storage.setDemoMode(true);
+      await storage.setWaiterUser(const WaiterModel(id: 1, name: 'Rahul Sharma', email: 'rahul@gmail.com'));
+
+      final tablesProvider = TablesProvider(autoLoad: false);
+      tablesProvider.setViewType(TableViewType.list);
+      final reqProvider = WaiterRequestsProvider(autoLoad: false);
+      final posMenu = PosMenuProvider(autoLoad: false);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: tablesProvider),
+            ChangeNotifierProvider.value(value: reqProvider),
+            ChangeNotifierProvider.value(value: posMenu),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: TablesFloorScreen(),
+            ),
+          ),
+        ),
+      );
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byType(TablesFloorScreen), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Waiter order assignment restrictions: assigned orders have no reassign option, and unassigned orders allow claim', (tester) async {
+      final storage = StorageService.instance;
+      await storage.setDemoMode(true);
+      await storage.setWaiterUser(const WaiterModel(id: 1, name: 'Rahul Sharma', email: 'rahul@gmail.com'));
+
+      // Assigned order (cannot reassign to other waiters)
+      final assignedOrder = OrderModel(
+        id: 101,
+        uuid: 'ord-uuid-101',
+        orderNumber: 'ORD-101',
+        tableId: 1,
+        tableNumber: 'T-1',
+        waiterId: 2,
+        waiterName: 'Suresh Kumar',
+        orderStatus: 'in_kitchen',
+        items: const [],
+        createdAt: DateTime.now(),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: OrderDetailsDialog(order: assignedOrder),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // Waiters must NOT see Reassign button for assigned orders
+      expect(find.text('Reassign Waiter'), findsNothing);
+      expect(find.text('Claim Order (Assign to Me)'), findsNothing);
+
+      // Unassigned order (waiter can claim for themselves)
+      final unassignedOrder = OrderModel(
+        id: 102,
+        uuid: 'ord-uuid-102',
+        orderNumber: 'ORD-102',
+        tableId: 2,
+        tableNumber: 'T-2',
+        waiterId: null,
+        waiterName: null,
+        orderStatus: 'waiting_for_confirmation',
+        items: const [],
+        createdAt: DateTime.now(),
+      );
+
+      bool claimed = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: OrderDetailsDialog(
+              order: unassignedOrder,
+              onClaim: () => claimed = true,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('Claim Order (Assign to Me)'), findsOneWidget);
+      await tester.tap(find.text('Claim Order (Assign to Me)'));
+      await tester.pump();
+      expect(claimed, isTrue);
+    });
+
+    testWidgets('BillScreen renders cleanly without any RenderFlex overflow on standard 360x780 mobile screen', (tester) async {
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final storage = StorageService.instance;
+      await storage.setDemoMode(true);
+      await storage.setWaiterUser(const WaiterModel(id: 1, name: 'Rahul Sharma', email: 'rahul@gmail.com'));
+
+      final tablesProvider = TablesProvider(autoLoad: false);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<TablesProvider>.value(value: tablesProvider),
+          ],
+          child: const MaterialApp(
+            home: BillScreen(orderId: 102),
+          ),
+        ),
+      );
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byType(BillScreen), findsOneWidget);
+      expect(find.text('COLLECT PAYMENT'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('BillScreen renders cleanly without any RenderFlex overflow on ultra-narrow 320x640 mobile screen', (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final storage = StorageService.instance;
+      await storage.setDemoMode(true);
+      await storage.setWaiterUser(const WaiterModel(id: 1, name: 'Rahul Sharma', email: 'rahul@gmail.com'));
+
+      final tablesProvider = TablesProvider(autoLoad: false);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<TablesProvider>.value(value: tablesProvider),
+          ],
+          child: const MaterialApp(
+            home: BillScreen(orderId: 102),
+          ),
+        ),
+      );
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byType(BillScreen), findsOneWidget);
+      expect(find.text('Cash'), findsOneWidget);
+      expect(find.text('Card'), findsOneWidget);
+      expect(find.text('UPI'), findsOneWidget);
+      expect(find.text('Wallet'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Scroll and tap Cash to show quick tender buttons
+      await tester.ensureVisible(find.text('Cash'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cash'));
+      await tester.pump();
+      expect(find.text('Exact'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('LiveOperationsScreen renders cleanly without any RenderFlex overflow on ultra-narrow 320x640 mobile screen', (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final storage = StorageService.instance;
+      await storage.setDemoMode(true);
+      await storage.setWaiterUser(const WaiterModel(id: 1, name: 'Rahul Sharma', email: 'rahul@gmail.com'));
+
+      final liveOps = LiveOperationsProvider(autoLoad: false);
+      final reqProvider = WaiterRequestsProvider(autoLoad: false);
+      final tablesProvider = TablesProvider(autoLoad: false);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<LiveOperationsProvider>.value(value: liveOps),
+            ChangeNotifierProvider<WaiterRequestsProvider>.value(value: reqProvider),
+            ChangeNotifierProvider<TablesProvider>.value(value: tablesProvider),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: LiveOperationsScreen(),
+            ),
+          ),
+        ),
+      );
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byType(LiveOperationsScreen), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('OrderDetailsDialog renders cleanly without any RenderFlex overflow on ultra-narrow 320x640 mobile screen', (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final storage = StorageService.instance;
+      await storage.setDemoMode(true);
+      await storage.setWaiterUser(const WaiterModel(id: 1, name: 'Rahul Sharma', email: 'rahul@gmail.com'));
+
+      final order = OrderModel(
+        id: 101,
+        uuid: 'ord-uuid-101',
+        orderNumber: 'ORD-2026-11-20-00101',
+        tableId: 1,
+        tableNumber: 'Table T-01 Long Name',
+        waiterId: 1,
+        waiterName: 'Rahul Sharma',
+        waiterResponse: 'accepted',
+        orderStatus: 'waiting_for_confirmation',
+        guestCount: 6,
+        totalAmount: 1840.50,
+        items: [
+          const OrderItemModel(id: 1, name: 'Chicken Biryani Special', quantity: 2, price: 350.0, notes: 'Extra spicy, less oil'),
+          const OrderItemModel(id: 2, name: 'Paneer Butter Masala', quantity: 1, price: 280.0),
+        ],
+        createdAt: DateTime.now(),
+      );
+
+      final tablesProvider = TablesProvider(autoLoad: false);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<TablesProvider>.value(value: tablesProvider),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: OrderDetailsDialog(order: order),
+            ),
+          ),
+        ),
+      );
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byType(OrderDetailsDialog), findsOneWidget);
+      expect(find.text('ORD-2026-11-20-00101'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    test('NotificationSummaryModel parses nested data payload and alternative keys correctly', () {
+      final rawApiPayload = {
+        'status': 'success',
+        'data': {
+          'counts': {
+            'call_waiter_count': 3,
+            'request_bill_count': 1,
+            'needs_confirmation_count': 2,
+            'ready_to_serve_count': 1,
+          },
+          'ready_to_serve': [
+            {
+              'kot_id': 501,
+              'order_id': 201,
+              'table_id': 4,
+              'table_code': 'Table 4',
+            }
+          ],
+          'needs_confirmation': [
+            {
+              'kot_id': 601,
+              'order_id': 202,
+              'table_id': 5,
+              'table_code': 'Table 5',
+              'waiting_seconds': 45,
+            }
+          ],
+        }
+      };
+
+      final model = NotificationSummaryModel.fromJson(rawApiPayload);
+      expect(model.callWaiterCount, equals(3));
+      expect(model.requestBillCount, equals(1));
+      expect(model.needsConfirmationCount, equals(2));
+      expect(model.readyToServeCount, equals(1));
+      expect(model.readyToServe.length, equals(1));
+      expect(model.readyToServe.first.kotId, equals(501));
+      expect(model.readyToServe.first.tableCode, equals('Table 4'));
+      expect(model.needsConfirmation.length, equals(1));
+      expect(model.needsConfirmation.first.kotId, equals(601));
+      expect(model.needsConfirmation.first.tableCode, equals('Table 5'));
+    });
+
+    testWidgets('LiveOperationsScreen renders pending confirmations in Alerts action queue', (tester) async {
+      final liveOps = LiveOperationsProvider(autoLoad: false);
+      final reqProvider = WaiterRequestsProvider(autoLoad: false);
+      final tablesProvider = TablesProvider(autoLoad: false);
+      final ordersProvider = OrdersProvider(autoLoad: false);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<LiveOperationsProvider>.value(value: liveOps),
+            ChangeNotifierProvider<WaiterRequestsProvider>.value(value: reqProvider),
+            ChangeNotifierProvider<TablesProvider>.value(value: tablesProvider),
+            ChangeNotifierProvider<OrdersProvider>.value(value: ordersProvider),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: LiveOperationsScreen(),
+            ),
+          ),
+        ),
+      );
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byType(LiveOperationsScreen), findsOneWidget);
+      expect(find.text('Live Operations'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('LiveOperationsScreen renders Decline and Accept Order buttons properly on action queue card', (tester) async {
+      tester.view.physicalSize = const Size(380, 1600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final liveOps = LiveOperationsProvider(autoLoad: false);
+      final reqProvider = WaiterRequestsProvider(autoLoad: false);
+      final tablesProvider = TablesProvider(autoLoad: false);
+      final ordersProvider = OrdersProvider(autoLoad: false);
+
+      final newOrder = OrderModel(
+        id: 777,
+        uuid: 'ord-uuid-777',
+        orderNumber: 'ORD-777',
+        tableId: 5,
+        tableNumber: 'Table 5',
+        waiterId: 1,
+        waiterResponse: 'pending',
+        orderStatus: 'placed',
+        totalAmount: 42.50,
+        guestCount: 2,
+        notes: 'Extra spicy',
+        items: const [
+          OrderItemModel(id: 1, name: 'Butter Chicken', quantity: 1, price: 18.0),
+          OrderItemModel(id: 2, name: 'Garlic Naan', quantity: 2, price: 4.0),
+        ],
+        createdAt: DateTime.now().subtract(const Duration(minutes: 2)),
+      );
+
+      ordersProvider.setOrdersForTesting([newOrder]);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<LiveOperationsProvider>.value(value: liveOps),
+            ChangeNotifierProvider<WaiterRequestsProvider>.value(value: reqProvider),
+            ChangeNotifierProvider<TablesProvider>.value(value: tablesProvider),
+            ChangeNotifierProvider<OrdersProvider>.value(value: ordersProvider),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: LiveOperationsScreen(),
+            ),
+          ),
+        ),
+      );
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byType(LiveOperationsScreen), findsOneWidget);
+      expect(find.text('Decline'), findsWidgets);
+      expect(find.text('Accept Order'), findsWidgets);
+      expect(find.text('NEW ORDER'), findsOneWidget);
+      expect(find.textContaining('ORDER ITEMS (2)'), findsOneWidget);
+      expect(find.textContaining('Butter Chicken'), findsOneWidget);
+      expect(find.text('Hide'), findsWidgets);
+
+      // Tap toggle to collapse items
+      await tester.tap(find.text('Hide').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Show'), findsWidgets);
+
+      // Tap toggle to re-expand items
+      await tester.tap(find.text('Show').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.textContaining('Butter Chicken'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('LiveOperationsScreen renders modernized Time Card and refined Decline button', (tester) async {
+      tester.view.physicalSize = const Size(380, 1600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final liveOps = LiveOperationsProvider(autoLoad: false);
+      final reqProvider = WaiterRequestsProvider(autoLoad: false);
+      final tablesProvider = TablesProvider(autoLoad: false);
+      final ordersProvider = OrdersProvider(autoLoad: false);
+
+      final urgentOrder = OrderModel(
+        id: 888,
+        uuid: 'ord-uuid-888',
+        orderNumber: 'ORD-888',
+        tableId: 6,
+        tableNumber: 'Table 6',
+        waiterId: 1,
+        waiterResponse: 'pending',
+        orderStatus: 'placed',
+        totalAmount: 30.0,
+        guestCount: 2,
+        items: const [
+          OrderItemModel(id: 3, name: 'Paneer Tikka', quantity: 1, price: 15.0),
+        ],
+        // 6 minutes ago (urgent tier >= 5 min)
+        createdAt: DateTime.now().subtract(const Duration(minutes: 6)),
+      );
+
+      ordersProvider.setOrdersForTesting([urgentOrder]);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<LiveOperationsProvider>.value(value: liveOps),
+            ChangeNotifierProvider<WaiterRequestsProvider>.value(value: reqProvider),
+            ChangeNotifierProvider<TablesProvider>.value(value: tablesProvider),
+            ChangeNotifierProvider<OrdersProvider>.value(value: ordersProvider),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: LiveOperationsScreen(),
+            ),
+          ),
+        ),
+      );
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('Decline'), findsWidgets);
+      expect(find.byIcon(Icons.close_rounded), findsWidgets);
+      expect(find.text('Accept Order'), findsWidgets);
+      expect(find.byIcon(Icons.check_circle_outline), findsWidgets);
+      // Timer badge matches table card styling with schedule icon
+      expect(find.byIcon(Icons.schedule_rounded), findsWidgets);
+      expect(find.textContaining('ORDER ITEMS (1)'), findsOneWidget);
+      expect(find.textContaining('Paneer Tikka'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 }

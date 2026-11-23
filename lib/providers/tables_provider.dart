@@ -42,6 +42,19 @@ class TablesProvider extends ChangeNotifier {
           _storage.token != 'offline-fallback-token');
 
   TablesProvider({bool autoLoad = true}) {
+    try {
+      final saved = _storage.tableViewType;
+      if (saved == 'grid') {
+        _viewType = TableViewType.grid;
+      } else if (saved == 'layout') {
+        _viewType = TableViewType.layout;
+      } else {
+        _viewType = TableViewType.list;
+      }
+    } catch (_) {
+      _viewType = TableViewType.list;
+    }
+
     if (autoLoad && _canFetch) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         loadTables();
@@ -125,6 +138,9 @@ class TablesProvider extends ChangeNotifier {
 
   void setViewType(TableViewType type) {
     _viewType = type;
+    try {
+      _storage.setTableViewType(type.name);
+    } catch (_) {}
     notifyListeners();
   }
 
@@ -168,15 +184,13 @@ class TablesProvider extends ChangeNotifier {
       _tables = fetched;
 
       final myWaiterId = _storage.waiterUser?.id;
-      final bool hasAnyAssigned = myWaiterId != null &&
-          fetched.any((tbl) => tbl.waiterId == myWaiterId || tbl.backupWaiterId == myWaiterId);
 
       // Real-time table alert triggers for Steps 4, 6, 8
       for (final t in fetched) {
         final isAssigned = myWaiterId == null ||
             t.waiterId == myWaiterId ||
             t.backupWaiterId == myWaiterId ||
-            (!hasAnyAssigned && (t.waiterId == null && t.backupWaiterId == null));
+            (t.waiterId == null && t.backupWaiterId == null);
 
         // Active waiter request on table: Customer Calling (Vibrate & Bell)
         if (t.isCalling && isAssigned) {

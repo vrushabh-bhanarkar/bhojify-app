@@ -192,117 +192,148 @@ class _BillScreenState extends State<BillScreen> {
         backgroundColor: context.surfaceColor,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         contentPadding: const EdgeInsets.all(24),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: const Color(0xFF059669).withAlpha(isDark ? 40 : 25),
-                shape: BoxShape.circle,
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF059669).withAlpha(isDark ? 40 : 25),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.check_circle_rounded, color: Color(0xFF059669), size: 48),
               ),
-              child: const Icon(Icons.check_circle_rounded, color: Color(0xFF059669), size: 48),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'Bill Settled Successfully!',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: context.textPrimaryColor,
+              const SizedBox(height: 16),
+              Text(
+                'Bill Settled Successfully!',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: context.textPrimaryColor,
+                ),
+                textAlign: TextAlign.center,
               ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Order ${bill.orderNumber} is marked Paid. Table ${bill.tableNumber} has been freed for incoming guests.',
-              style: TextStyle(fontSize: 13, color: context.textSecondaryColor),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: context.cardColor,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: context.cardBorderColor),
+              const SizedBox(height: 8),
+              Text(
+                'Order ${bill.orderNumber} is marked Paid. Table ${bill.tableNumber} has been freed for incoming guests.',
+                style: TextStyle(fontSize: 13, color: context.textSecondaryColor),
+                textAlign: TextAlign.center,
               ),
-              child: Column(
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: context.cardColor,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: context.cardBorderColor),
+                ),
+                child: Column(
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('Total Settled', style: TextStyle(color: context.textSecondaryColor, fontSize: 13)),
+                        Text(
+                          '$currency${bill.total.toStringAsFixed(2)}',
+                          style: TextStyle(fontWeight: FontWeight.bold, color: context.textPrimaryColor, fontSize: 15),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('Payment Status', style: TextStyle(color: context.textSecondaryColor, fontSize: 13)),
+                        const StatusChip(status: 'paid'),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              // Actions: Print Receipt & Send via WhatsApp
+              Row(
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text('Total Settled', style: TextStyle(color: context.textSecondaryColor, fontSize: 13)),
-                      Text(
-                        '$currency${bill.total.toStringAsFixed(2)}',
-                        style: TextStyle(fontWeight: FontWeight.bold, color: context.textPrimaryColor, fontSize: 15),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => _showThermalReceiptPreview(bill),
+                      icon: const Icon(Icons.print_outlined, size: 16),
+                      label: const FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text('Print Receipt', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                       ),
-                    ],
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 11),
+                        side: BorderSide(color: isDark ? AppColors.brandBase : AppColors.brandPrimary),
+                        foregroundColor: isDark ? AppColors.brandBase : AppColors.brandPrimary,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
                   ),
-                  const SizedBox(height: 6),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text('Payment Status', style: TextStyle(color: context.textSecondaryColor, fontSize: 13)),
-                      const StatusChip(status: 'paid'),
-                    ],
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: () => _showWhatsAppShareDialog(bill),
+                      icon: const Icon(Icons.chat_bubble_outline, size: 16),
+                      label: const FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text('WhatsApp', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF25D366),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 11),
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
                   ),
                 ],
               ),
-            ),
-            const SizedBox(height: 16),
-            // Actions: Print Receipt & Send via WhatsApp
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _showThermalReceiptPreview(bill),
-                    icon: const Icon(Icons.print_outlined, size: 16),
-                    label: const Text('Print Receipt', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 11),
-                      side: BorderSide(color: isDark ? AppColors.brandBase : AppColors.brandPrimary),
-                      foregroundColor: isDark ? AppColors.brandBase : AppColors.brandPrimary,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () {
+                    Navigator.pop(ctx); // Close dialog
+                    Navigator.pop(context); // Return to tables/dashboard
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: isDark ? AppColors.brandBase : AppColors.brandPrimary,
+                    foregroundColor: isDark ? const Color(0xFF1E1B4B) : Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
+                  child: const Text('Back to Floor', style: TextStyle(fontWeight: FontWeight.bold)),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: () => _showWhatsAppShareDialog(bill),
-                    icon: const Icon(Icons.chat_bubble_outline, size: 16),
-                    label: const Text('WhatsApp', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF25D366),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 11),
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: () {
-                  Navigator.pop(ctx); // Close dialog
-                  Navigator.pop(context); // Return to tables/dashboard
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: isDark ? AppColors.brandBase : AppColors.brandPrimary,
-                  foregroundColor: isDark ? const Color(0xFF1E1B4B) : Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                child: const Text('Back to Floor', style: TextStyle(fontWeight: FontWeight.bold)),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildReceiptDivider({bool isDouble = false}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final count = (constraints.maxWidth / 7.2).floor().clamp(10, 48);
+          final char = isDouble ? '=' : '-';
+          return Text(
+            char * count,
+            style: TextStyle(
+              fontFamily: 'monospace',
+              fontSize: 12,
+              color: isDouble ? Colors.black : Colors.black54,
+              fontWeight: isDouble ? FontWeight.bold : FontWeight.normal,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.clip,
+          );
+        },
       ),
     );
   }
@@ -366,22 +397,38 @@ class _BillScreenState extends State<BillScreen> {
                           ),
                         ),
                         const SizedBox(height: 10),
-                        const Text('------------------------------------------------', style: TextStyle(fontFamily: 'monospace', color: Colors.black54)),
+                        _buildReceiptDivider(),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text('Order: ${bill.orderNumber}', style: const TextStyle(fontFamily: 'monospace', fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black)),
+                            Expanded(
+                              child: Text(
+                                'Order: ${bill.orderNumber}',
+                                style: const TextStyle(fontFamily: 'monospace', fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
                             Text('Table: ${bill.tableNumber}', style: const TextStyle(fontFamily: 'monospace', fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black)),
                           ],
                         ),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text('Date: ${dateFormat.format(now)}', style: const TextStyle(fontFamily: 'monospace', fontSize: 10, color: Colors.black87)),
+                            Expanded(
+                              child: Text(
+                                'Date: ${dateFormat.format(now)}',
+                                style: const TextStyle(fontFamily: 'monospace', fontSize: 10, color: Colors.black87),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
                             Text('Server: ${StorageService.instance.waiterUser?.name ?? 'Staff'}', style: const TextStyle(fontFamily: 'monospace', fontSize: 10, color: Colors.black87)),
                           ],
                         ),
-                        const Text('------------------------------------------------', style: TextStyle(fontFamily: 'monospace', color: Colors.black54)),
+                        _buildReceiptDivider(),
                         const Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
@@ -389,7 +436,7 @@ class _BillScreenState extends State<BillScreen> {
                             Text('TOTAL', style: TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.bold, fontSize: 11, color: Colors.black)),
                           ],
                         ),
-                        const Text('------------------------------------------------', style: TextStyle(fontFamily: 'monospace', color: Colors.black54)),
+                        _buildReceiptDivider(),
                         ...bill.items.map((it) => Padding(
                               padding: const EdgeInsets.symmetric(vertical: 2),
                               child: Row(
@@ -410,7 +457,7 @@ class _BillScreenState extends State<BillScreen> {
                                 ],
                               ),
                             )),
-                        const Text('------------------------------------------------', style: TextStyle(fontFamily: 'monospace', color: Colors.black54)),
+                        _buildReceiptDivider(),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
@@ -441,7 +488,7 @@ class _BillScreenState extends State<BillScreen> {
                               Text('$currency${bill.tipAmount.toStringAsFixed(2)}', style: const TextStyle(fontFamily: 'monospace', fontSize: 11, color: Colors.black)),
                             ],
                           ),
-                        const Text('================================================', style: TextStyle(fontFamily: 'monospace', color: Colors.black)),
+                        _buildReceiptDivider(isDouble: true),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
@@ -456,7 +503,7 @@ class _BillScreenState extends State<BillScreen> {
                             Text('$currency${bill.paidAmount.toStringAsFixed(2)}', style: const TextStyle(fontFamily: 'monospace', fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF059669))),
                           ],
                         ),
-                        const Text('------------------------------------------------', style: TextStyle(fontFamily: 'monospace', color: Colors.black54)),
+                        _buildReceiptDivider(),
                         const Center(
                           child: Text(
                             'Thank you for dining with us!\nPlease visit again.',
@@ -759,70 +806,83 @@ class _BillScreenState extends State<BillScreen> {
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: AppColors.brandPrimary.withAlpha(isDark ? 50 : 20),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppColors.brandPrimary.withAlpha(100)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.table_restaurant,
-                          size: 16,
-                          color: isDark ? AppColors.brandBase : AppColors.brandPrimary,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          bill.tableNumber.startsWith('T') ? bill.tableNumber : 'Table ${bill.tableNumber}',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w900,
+              Expanded(
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: AppColors.brandPrimary.withAlpha(isDark ? 50 : 20),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.brandPrimary.withAlpha(100)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.table_restaurant,
+                            size: 16,
                             color: isDark ? AppColors.brandBase : AppColors.brandPrimary,
                           ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        bill.orderNumber,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                          color: context.textPrimaryColor,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Row(
-                        children: [
-                          Icon(Icons.people_outline, size: 12, color: context.textSecondaryColor),
-                          const SizedBox(width: 4),
+                          const SizedBox(width: 6),
                           Text(
-                            '${bill.guestCount} Guest${bill.guestCount == 1 ? '' : 's'}',
-                            style: TextStyle(fontSize: 12, color: context.textSecondaryColor),
+                            bill.tableNumber.startsWith('T') ? bill.tableNumber : 'Table ${bill.tableNumber}',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w900,
+                              color: isDark ? AppColors.brandBase : AppColors.brandPrimary,
+                            ),
                           ),
                         ],
                       ),
-                    ],
-                  ),
-                ],
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            bill.orderNumber,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                              color: context.textPrimaryColor,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 2),
+                          Row(
+                            children: [
+                              Icon(Icons.people_outline, size: 12, color: context.textSecondaryColor),
+                              const SizedBox(width: 4),
+                              Expanded(
+                                child: Text(
+                                  '${bill.guestCount} Guest${bill.guestCount == 1 ? '' : 's'}',
+                                  style: TextStyle(fontSize: 12, color: context.textSecondaryColor),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
+              const SizedBox(width: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   if (_isPaymentVerificationPending)
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                      margin: const EdgeInsets.only(right: 6),
                       decoration: BoxDecoration(
                         color: const Color(0xFFF59E0B).withAlpha(isDark ? 40 : 25),
                         borderRadius: BorderRadius.circular(6),
@@ -885,13 +945,17 @@ class _BillScreenState extends State<BillScreen> {
             children: [
               Icon(Icons.receipt_long, size: 16, color: context.textSecondaryColor),
               const SizedBox(width: 6),
-              Text(
-                'ITEMIZED ROUNDS (${bill.items.length})',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 0.8,
-                  color: context.textSecondaryColor,
+              Expanded(
+                child: Text(
+                  'ITEMIZED ROUNDS (${bill.items.length})',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 0.8,
+                    color: context.textSecondaryColor,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ],
@@ -946,39 +1010,43 @@ class _BillScreenState extends State<BillScreen> {
                                 if (item.variation != null && item.variation!.isNotEmpty) ...[
                                   const SizedBox(width: 6),
                                   Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
                                     decoration: BoxDecoration(
                                       color: context.isDarkMode ? Colors.grey.shade800 : Colors.grey.shade200,
                                       borderRadius: BorderRadius.circular(4),
                                     ),
                                     child: Text(
                                       item.variation!,
-                                      style: TextStyle(fontSize: 10, color: context.textSecondaryColor, fontWeight: FontWeight.w600),
+                                      style: TextStyle(fontSize: 10.5, color: context.textPrimaryColor, fontWeight: FontWeight.bold),
                                     ),
                                   ),
                                 ],
                               ],
                             ),
                             if (item.modifiers.isNotEmpty) ...[
-                              const SizedBox(height: 2),
+                              const SizedBox(height: 3),
                               Wrap(
                                 spacing: 4,
                                 runSpacing: 2,
                                 children: item.modifiers.map((m) => Text(
                                   '+ $m',
-                                  style: TextStyle(fontSize: 11, color: context.textSecondaryColor, fontStyle: FontStyle.italic),
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: context.isDarkMode ? const Color(0xFF67E8F9) : const Color(0xFF0E7490),
+                                  ),
                                 )).toList(),
                               ),
                             ],
                             if (item.notes != null && item.notes!.isNotEmpty)
                               Padding(
-                                padding: const EdgeInsets.only(top: 2),
+                                padding: const EdgeInsets.only(top: 3),
                                 child: Text(
                                   'Note: ${item.notes}',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 11,
-                                    color: AppColors.statusPending,
-                                    fontStyle: FontStyle.italic,
+                                    fontWeight: FontWeight.w600,
+                                    color: context.isDarkMode ? const Color(0xFFFBBF24) : const Color(0xFFB45309),
                                   ),
                                 ),
                               ),
@@ -1052,20 +1120,27 @@ class _BillScreenState extends State<BillScreen> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.local_offer, size: 14, color: Color(0xFF059669)),
-                      const SizedBox(width: 6),
-                      Text(
-                        bill.appliedOffers.isNotEmpty ? bill.appliedOffers.first : 'Special Offer Discount',
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF059669),
+                  Expanded(
+                    child: Row(
+                      children: [
+                        const Icon(Icons.local_offer, size: 14, color: Color(0xFF059669)),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            bill.appliedOffers.isNotEmpty ? bill.appliedOffers.first : 'Special Offer Discount',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF059669),
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
+                  const SizedBox(width: 8),
                   Text(
                     '- $currency${bill.discount.toStringAsFixed(2)}',
                     style: const TextStyle(
@@ -1096,10 +1171,15 @@ class _BillScreenState extends State<BillScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Waiter Tip / Gratuity',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: context.textPrimaryColor),
+              Expanded(
+                child: Text(
+                  'Waiter Tip / Gratuity',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: context.textPrimaryColor),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
+              const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 decoration: BoxDecoration(
@@ -1118,40 +1198,38 @@ class _BillScreenState extends State<BillScreen> {
             ],
           ),
           const SizedBox(height: 8),
-          Row(
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               _buildTipChip(0.0, '0%'),
-              const SizedBox(width: 6),
               _buildTipChip(10.0, '10%'),
-              const SizedBox(width: 6),
               _buildTipChip(15.0, '15%'),
-              const SizedBox(width: 6),
               _buildTipChip(20.0, '20%'),
-              const SizedBox(width: 6),
-              Expanded(
-                child: SizedBox(
-                  height: 38,
-                  child: TextField(
-                    controller: _customTipController,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    style: TextStyle(fontSize: 12, color: context.textPrimaryColor),
-                    decoration: InputDecoration(
-                      hintText: 'Custom',
-                      hintStyle: TextStyle(fontSize: 11, color: context.textSecondaryColor),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                      filled: true,
-                      fillColor: context.surfaceColor,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: BorderSide(color: _isCustomTip ? AppColors.brandPrimary : context.cardBorderColor),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: BorderSide(color: _isCustomTip ? AppColors.brandPrimary : context.cardBorderColor),
-                      ),
+              SizedBox(
+                width: 90,
+                height: 38,
+                child: TextField(
+                  controller: _customTipController,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  style: TextStyle(fontSize: 12, color: context.textPrimaryColor),
+                  decoration: InputDecoration(
+                    hintText: 'Custom',
+                    hintStyle: TextStyle(fontSize: 11, color: context.textSecondaryColor),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                    filled: true,
+                    fillColor: context.surfaceColor,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: BorderSide(color: _isCustomTip ? AppColors.brandPrimary : context.cardBorderColor),
                     ),
-                    onChanged: _onCustomTipChanged,
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: BorderSide(color: _isCustomTip ? AppColors.brandPrimary : context.cardBorderColor),
+                    ),
                   ),
+                  onChanged: _onCustomTipChanged,
                 ),
               ),
             ],
@@ -1172,10 +1250,15 @@ class _BillScreenState extends State<BillScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      'Grand Total',
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: context.textPrimaryColor),
+                    Expanded(
+                      child: Text(
+                        'Grand Total',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: context.textPrimaryColor),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
+                    const SizedBox(width: 8),
                     Text(
                       '$currency${calculatedTotal.toStringAsFixed(2)}',
                       style: TextStyle(
@@ -1192,7 +1275,15 @@ class _BillScreenState extends State<BillScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('Paid so far:', style: TextStyle(fontSize: 12, color: context.textSecondaryColor)),
+                    Expanded(
+                      child: Text(
+                        'Paid so far:',
+                        style: TextStyle(fontSize: 12, color: context.textSecondaryColor),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
                     Text('$currency${bill.paidAmount.toStringAsFixed(2)}',
                         style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: context.textPrimaryColor)),
                   ],
@@ -1201,14 +1292,19 @@ class _BillScreenState extends State<BillScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      'Balance Due:',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: calculatedBalanceDue > 0.001 ? const Color(0xFFDC2626) : const Color(0xFF059669),
+                    Expanded(
+                      child: Text(
+                        'Balance Due:',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: calculatedBalanceDue > 0.001 ? const Color(0xFFDC2626) : const Color(0xFF059669),
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                    const SizedBox(width: 8),
                     Text(
                       '$currency${calculatedBalanceDue.toStringAsFixed(2)}',
                       style: TextStyle(
@@ -1265,13 +1361,18 @@ class _BillScreenState extends State<BillScreen> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: isSubtext ? 12 : 13,
-            color: isSubtext ? context.textSecondaryColor : context.textPrimaryColor,
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: isSubtext ? 12 : 13,
+              color: isSubtext ? context.textSecondaryColor : context.textPrimaryColor,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
         ),
+        const SizedBox(width: 8),
         Text(
           value,
           style: TextStyle(
@@ -1300,15 +1401,20 @@ class _BillScreenState extends State<BillScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'PAYMENT TRANSACTIONS (${bill.payments.length})',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 0.8,
-                  color: context.textSecondaryColor,
+              Expanded(
+                child: Text(
+                  'PAYMENT TRANSACTIONS (${bill.payments.length})',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 0.8,
+                    color: context.textSecondaryColor,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
+              const SizedBox(width: 8),
               Text(
                 'Total Paid: $currency${bill.paidAmount.toStringAsFixed(2)}',
                 style: const TextStyle(
@@ -1418,16 +1524,41 @@ class _BillScreenState extends State<BillScreen> {
           const SizedBox(height: 12),
 
           // Payment Methods Selector: Cash, Card, UPI, Store-Credit Wallet
-          Row(
-            children: [
-              Expanded(child: _buildMethodButton('cash', 'Cash', Icons.payments_outlined)),
-              const SizedBox(width: 8),
-              Expanded(child: _buildMethodButton('card', 'Card', Icons.credit_card_outlined)),
-              const SizedBox(width: 8),
-              Expanded(child: _buildMethodButton('upi', 'UPI', Icons.qr_code_2_outlined)),
-              const SizedBox(width: 8),
-              Expanded(child: _buildMethodButton('wallet', 'Wallet', Icons.account_balance_wallet_outlined, subtitle: 'Store-Credit')),
-            ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth < 280) {
+                return Column(
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(child: _buildMethodButton('cash', 'Cash', Icons.payments_outlined)),
+                        const SizedBox(width: 8),
+                        Expanded(child: _buildMethodButton('card', 'Card', Icons.credit_card_outlined)),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(child: _buildMethodButton('upi', 'UPI', Icons.qr_code_2_outlined)),
+                        const SizedBox(width: 8),
+                        Expanded(child: _buildMethodButton('wallet', 'Wallet', Icons.account_balance_wallet_outlined, subtitle: 'Store-Credit')),
+                      ],
+                    ),
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: _buildMethodButton('cash', 'Cash', Icons.payments_outlined)),
+                  const SizedBox(width: 8),
+                  Expanded(child: _buildMethodButton('card', 'Card', Icons.credit_card_outlined)),
+                  const SizedBox(width: 8),
+                  Expanded(child: _buildMethodButton('upi', 'UPI', Icons.qr_code_2_outlined)),
+                  const SizedBox(width: 8),
+                  Expanded(child: _buildMethodButton('wallet', 'Wallet', Icons.account_balance_wallet_outlined, subtitle: 'Store-Credit')),
+                ],
+              );
+            },
           ),
           const SizedBox(height: 12),
 
@@ -1549,18 +1680,45 @@ class _BillScreenState extends State<BillScreen> {
             const SizedBox(height: 8),
 
             // Quick Tender Buttons
-            Row(
-              children: [
-                _buildQuickTenderChip(currentPayAmount, 'Exact'),
-                const SizedBox(width: 6),
-                _buildQuickTenderChip(100.0, '100'),
-                const SizedBox(width: 6),
-                _buildQuickTenderChip(200.0, '200'),
-                const SizedBox(width: 6),
-                _buildQuickTenderChip(500.0, '500'),
-                const SizedBox(width: 6),
-                _buildQuickTenderChip(1000.0, '1000'),
-              ],
+            LayoutBuilder(
+              builder: (context, constraints) {
+                if (constraints.maxWidth < 280) {
+                  return Column(
+                    children: [
+                      Row(
+                        children: [
+                          _buildQuickTenderChip(currentPayAmount, 'Exact'),
+                          const SizedBox(width: 6),
+                          _buildQuickTenderChip(100.0, '100'),
+                          const SizedBox(width: 6),
+                          _buildQuickTenderChip(200.0, '200'),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          _buildQuickTenderChip(500.0, '500'),
+                          const SizedBox(width: 6),
+                          _buildQuickTenderChip(1000.0, '1000'),
+                        ],
+                      ),
+                    ],
+                  );
+                }
+                return Row(
+                  children: [
+                    _buildQuickTenderChip(currentPayAmount, 'Exact'),
+                    const SizedBox(width: 6),
+                    _buildQuickTenderChip(100.0, '100'),
+                    const SizedBox(width: 6),
+                    _buildQuickTenderChip(200.0, '200'),
+                    const SizedBox(width: 6),
+                    _buildQuickTenderChip(500.0, '500'),
+                    const SizedBox(width: 6),
+                    _buildQuickTenderChip(1000.0, '1000'),
+                  ],
+                );
+              },
             ),
 
             if (_changeToReturn > 0) ...[
@@ -1691,6 +1849,8 @@ class _BillScreenState extends State<BillScreen> {
                       ? (isDark ? const Color(0xFF1E1B4B).withAlpha(180) : Colors.white70)
                       : context.textSecondaryColor,
                 ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
             ],
           ],

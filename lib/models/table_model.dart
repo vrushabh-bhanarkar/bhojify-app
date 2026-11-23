@@ -103,25 +103,31 @@ class DiningTableModel {
       pendingConfirmationsCount > 0 ||
       runningOrders.any((o) =>
           o is Map &&
-          ['waiting_for_confirmation', 'waiting confirmation', 'new_order', 'placed'].contains(o['status']?.toString().toLowerCase())) ||
+          ['waiting_for_confirmation', 'waiting confirmation', 'new_order', 'placed', 'pending', 'submitted', 'ordered']
+              .contains((o['order_status'] ?? o['status'])?.toString().toLowerCase())) ||
       (activeOrder != null &&
-          ['waiting_for_confirmation', 'waiting confirmation', 'new_order', 'placed'].contains(activeOrder!['status']?.toString().toLowerCase()));
+          ['waiting_for_confirmation', 'waiting confirmation', 'new_order', 'placed', 'pending', 'submitted', 'ordered']
+              .contains((activeOrder!['order_status'] ?? activeOrder!['status'])?.toString().toLowerCase()));
 
   bool get hasReadyFood =>
       readyRoundsCount > 0 ||
       runningOrders.any((o) =>
           o is Map &&
-          ['ready', 'food_ready', 'food ready', 'ready_to_serve', 'ready to serve'].contains(o['status']?.toString().toLowerCase())) ||
+          ['ready', 'food_ready', 'food ready', 'ready_to_serve', 'ready to serve']
+              .contains((o['order_status'] ?? o['status'])?.toString().toLowerCase())) ||
       (activeOrder != null &&
-          ['ready', 'food_ready', 'food ready', 'ready_to_serve', 'ready to serve'].contains(activeOrder!['status']?.toString().toLowerCase()));
+          ['ready', 'food_ready', 'food ready', 'ready_to_serve', 'ready to serve']
+              .contains((activeOrder!['order_status'] ?? activeOrder!['status'])?.toString().toLowerCase()));
 
   bool get hasBillRequested =>
       billRequestsCount > 0 ||
       runningOrders.any((o) =>
           o is Map &&
-          ['billed', 'payment_due', 'bill_requested'].contains(o['status']?.toString().toLowerCase())) ||
+          ['billed', 'payment_due', 'bill_requested']
+              .contains((o['order_status'] ?? o['status'])?.toString().toLowerCase())) ||
       (activeOrder != null &&
-          ['billed', 'payment_due', 'bill_requested'].contains(activeOrder!['status']?.toString().toLowerCase()));
+          ['billed', 'payment_due', 'bill_requested']
+              .contains((activeOrder!['order_status'] ?? activeOrder!['status'])?.toString().toLowerCase()));
 
   factory DiningTableModel.fromJson(Map<String, dynamic> json) {
     // Extract lock info

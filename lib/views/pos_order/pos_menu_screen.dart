@@ -664,21 +664,15 @@ class PosMenuScreen extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        Flexible(
-                          child: ElevatedButton.icon(
-                            onPressed: () => _openCart(context),
-                            icon: const Icon(Icons.shopping_bag_outlined, size: 16),
-                            label: const FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text('Review Order', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                            ),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: isDark ? AppColors.brandBase : AppColors.brandPrimary,
-                              foregroundColor: isDark ? const Color(0xFF1E1B4B) : Colors.white,
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                              visualDensity: VisualDensity.compact,
-                            ),
+                        ElevatedButton.icon(
+                          onPressed: () => _openCart(context),
+                          icon: const Icon(Icons.shopping_bag_outlined, size: 16),
+                          label: const Text('View Cart & Send', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: isDark ? AppColors.brandBase : AppColors.brandPrimary,
+                            foregroundColor: isDark ? const Color(0xFF1E1B4B) : Colors.white,
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                           ),
                         ),
                       ],

@@ -13,6 +13,7 @@ class OrderDetailsDialog extends StatelessWidget {
   final VoidCallback? onAccept;
   final VoidCallback? onDecline;
   final VoidCallback? onReassign;
+  final VoidCallback? onClaim;
 
   const OrderDetailsDialog({
     super.key,
@@ -20,6 +21,7 @@ class OrderDetailsDialog extends StatelessWidget {
     this.onAccept,
     this.onDecline,
     this.onReassign,
+    this.onClaim,
   });
 
   @override
@@ -75,10 +77,12 @@ class OrderDetailsDialog extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 12),
-              Row(
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   StatusChip(status: order.orderStatus),
-                  const SizedBox(width: 8),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     decoration: BoxDecoration(
@@ -178,10 +182,15 @@ class OrderDetailsDialog extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    'Total Amount',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: context.textPrimaryColor),
+                  Expanded(
+                    child: Text(
+                      'Total Amount',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: context.textPrimaryColor),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
+                  const SizedBox(width: 8),
                   Text(
                     currencyFormat.format(order.totalAmount),
                     style: TextStyle(
@@ -213,7 +222,7 @@ class OrderDetailsDialog extends StatelessWidget {
               const SizedBox(height: 20),
 
               // Actions
-              if (order.isPendingAcceptance) ...[
+              if (order.waiterId != null && order.isPendingAcceptance) ...[
                 Row(
                   children: [
                     Expanded(
@@ -228,7 +237,10 @@ class OrderDetailsDialog extends StatelessWidget {
                           padding: const EdgeInsets.symmetric(vertical: 12),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                         ),
-                        child: const Text('Decline', style: TextStyle(fontWeight: FontWeight.w600)),
+                        child: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text('Decline', style: TextStyle(fontWeight: FontWeight.w600)),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -244,7 +256,10 @@ class OrderDetailsDialog extends StatelessWidget {
                           padding: const EdgeInsets.symmetric(vertical: 12),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                         ),
-                        child: const Text('Accept Assignment', style: TextStyle(fontWeight: FontWeight.bold)),
+                        child: const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text('Accept Assignment', style: TextStyle(fontWeight: FontWeight.bold)),
+                        ),
                       ),
                     ),
                   ],
@@ -279,21 +294,27 @@ class OrderDetailsDialog extends StatelessWidget {
                         ),
                         const SizedBox(height: 10),
                       ],
-                      OutlinedButton.icon(
-                        onPressed: () {
-                          Navigator.pop(context);
-                          if (onReassign != null) onReassign!();
-                        },
-                        icon: Icon(order.waiterName != null ? Icons.swap_horiz : Icons.person_add_alt_1, size: 16),
-                        label: Text(order.waiterName != null ? 'Reassign Waiter' : 'Assign Waiter'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: isDark ? AppColors.brandBase : AppColors.brandPrimary,
-                          side: BorderSide(color: context.cardBorderColor),
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      if (order.waiterId == null && (onClaim != null || onReassign != null)) ...[
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            Navigator.pop(context);
+                            if (onClaim != null) {
+                              onClaim!();
+                            } else if (onReassign != null) {
+                              onReassign!();
+                            }
+                          },
+                          icon: const Icon(Icons.person_add_alt_1, size: 16),
+                          label: const Text('Claim Order (Assign to Me)'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: isDark ? AppColors.brandBase : AppColors.brandPrimary,
+                            side: BorderSide(color: context.cardBorderColor),
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 10),
+                        const SizedBox(height: 10),
+                      ],
                       ElevatedButton.icon(
                         onPressed: () {
                           Navigator.pop(context);
