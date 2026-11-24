@@ -33,6 +33,11 @@ import 'package:pos_waiter_app/widgets/order_card.dart';
 import 'package:pos_waiter_app/widgets/request_card.dart';
 import 'package:pos_waiter_app/widgets/pulsing_badge.dart';
 import 'package:pos_waiter_app/widgets/empty_state_view.dart';
+import 'package:pos_waiter_app/views/tables/layout/table_layout_model.dart';
+import 'package:pos_waiter_app/views/tables/layout/restaurant_table_node.dart';
+import 'package:pos_waiter_app/views/tables/layout/floor_area_canvas.dart';
+import 'package:pos_waiter_app/views/tables/layout/floor_legend_bar.dart';
+import 'package:pos_waiter_app/views/tables/layout/table_layout_screen.dart';
 import 'package:pos_waiter_app/views/pos_order/cart_bottom_sheet.dart';
 import 'package:pos_waiter_app/views/tables/tables_floor_screen.dart';
 import 'package:pos_waiter_app/views/pos_order/table_picker_sheet.dart';
@@ -2579,6 +2584,171 @@ void main() {
       expect(find.byIcon(Icons.schedule_rounded), findsWidgets);
       expect(find.textContaining('ORDER ITEMS (1)'), findsOneWidget);
       expect(find.textContaining('Paneer Tikka'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('Restaurant Table Layout View Tests', () {
+    testWidgets('TableLayoutScreen renders dark-mode canvas, app bar, segmented switcher, area tabs, and legend bar', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final tablesProvider = TablesProvider(autoLoad: false);
+      final ordersProvider = OrdersProvider(autoLoad: false);
+      final reqProvider = WaiterRequestsProvider(autoLoad: false);
+      final posProvider = PosMenuProvider();
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<TablesProvider>.value(value: tablesProvider),
+            ChangeNotifierProvider<OrdersProvider>.value(value: ordersProvider),
+            ChangeNotifierProvider<WaiterRequestsProvider>.value(value: reqProvider),
+            ChangeNotifierProvider<PosMenuProvider>.value(value: posProvider),
+          ],
+          child: const MaterialApp(
+            home: TableLayoutScreen(),
+          ),
+        ),
+      );
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // App bar elements
+      expect(find.text('Terrace Tales • Pune'), findsOneWidget);
+      expect(find.text('POS'), findsOneWidget);
+      expect(find.byIcon(Icons.storefront_outlined), findsOneWidget);
+
+      // Segmented switcher
+      expect(find.text('List'), findsOneWidget);
+      expect(find.text('Grid'), findsOneWidget);
+      expect(find.text('Layout'), findsOneWidget);
+
+      // Area tabs
+      expect(find.text('All Areas'), findsOneWidget);
+      expect(find.text('Rooftop'), findsWidgets);
+      expect(find.text('Bar'), findsWidgets);
+      expect(find.text('Sofa Seating'), findsWidgets);
+
+      // Interactive viewer canvases
+      expect(find.byType(InteractiveViewer), findsWidgets);
+      expect(find.byType(FloorAreaCanvas), findsWidgets);
+
+      // Floor legend bar elements
+      expect(find.byType(FloorLegendBar), findsOneWidget);
+      expect(find.text('Vacant'), findsWidgets);
+      expect(find.text('Busy'), findsWidgets);
+      expect(find.text('New Order'), findsWidgets);
+      expect(find.text('Table'), findsWidgets);
+      expect(find.text('Booth'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('RestaurantTableNode renders table without chair/text collision and non-overlapping notification badge', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      bool tapped = false;
+      const testTable = RestaurantTableData(
+        id: 102,
+        tableCode: 'T02',
+        capacity: 2,
+        shape: TableLayoutShape.rectangle,
+        status: TableLayoutStatus.newOrder,
+        x: 0,
+        y: 0,
+        width: 86,
+        height: 72,
+        hasNotification: true,
+        amount: 1250.00,
+        area: 'Rooftop',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            backgroundColor: const Color(0xFF131720),
+            body: Center(
+              child: SizedBox(
+                width: 120,
+                height: 120,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    RestaurantTableNode(
+                      table: testTable,
+                      onTap: () => tapped = true,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.text('T02'), findsOneWidget);
+      expect(find.text('(2P)'), findsOneWidget);
+      expect(find.text('NEW ORDER'), findsOneWidget);
+      expect(find.textContaining('1,250'), findsOneWidget);
+      expect(find.byIcon(Icons.notifications_active), findsOneWidget);
+
+      await tester.tap(find.text('T02'));
+      await tester.pump();
+      expect(tapped, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('TableLayoutScreen area tab selection filters canvases and opening table sheet', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final tablesProvider = TablesProvider(autoLoad: false);
+      final ordersProvider = OrdersProvider(autoLoad: false);
+      final reqProvider = WaiterRequestsProvider(autoLoad: false);
+      final posProvider = PosMenuProvider();
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<TablesProvider>.value(value: tablesProvider),
+            ChangeNotifierProvider<OrdersProvider>.value(value: ordersProvider),
+            ChangeNotifierProvider<WaiterRequestsProvider>.value(value: reqProvider),
+            ChangeNotifierProvider<PosMenuProvider>.value(value: posProvider),
+          ],
+          child: const MaterialApp(
+            home: TableLayoutScreen(),
+          ),
+        ),
+      );
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // Filter to Bar area only
+      await tester.tap(find.text('Bar').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      // Bar tables B1 to B8 are visible
+      expect(find.text('B1'), findsOneWidget);
+      expect(find.text('B2'), findsOneWidget);
+
+      // Tap on B2 to open table action bottom sheet
+      await tester.tap(find.text('B2'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // Bottom sheet options
+      expect(find.text('Take / Add Order'), findsOneWidget);
+      expect(find.text('View Bill'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

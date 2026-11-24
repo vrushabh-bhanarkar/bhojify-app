@@ -12,6 +12,9 @@ import '../../widgets/pulsing_badge.dart';
 import '../../widgets/status_chip.dart';
 import '../../widgets/confirm_kot_sheet.dart';
 import '../orders/bill_screen.dart';
+import 'layout/table_layout_model.dart';
+import 'layout/floor_area_canvas.dart';
+import 'layout/floor_legend_bar.dart';
 
 class TablesFloorScreen extends StatelessWidget {
   final Function(int tabIndex)? onNavigateTab;
@@ -2202,220 +2205,60 @@ class TablesFloorScreen extends StatelessWidget {
   // VIEW 3: WEB-STYLE TABLE LAYOUT VIEW (Exact match to website)
   // =============================================================
   Widget _buildLayoutView(BuildContext context, List<DiningTableModel> tables) {
-    final grouped = _groupByArea(tables);
-    final isDark = context.isDarkMode;
+    final Map<String, List<RestaurantTableData>> areaCanvases = {};
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        // Website responsive columns: grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8
-        final crossAxisCount = constraints.maxWidth > 900
-            ? 6
-            : (constraints.maxWidth > 600 ? 4 : 3);
-        // Website min-h-[4.5rem] (~72px): aspect ratio 1.35 gives ~74px height on mobile
-        final childAspectRatio = constraints.maxWidth > 600 ? 1.4 : 1.35;
-
-        return ListView(
-          padding: const EdgeInsets.only(left: 16, right: 16, top: 8, bottom: 80),
-          children: grouped.entries.map((entry) {
-            final areaName = entry.key;
-            final areaTables = entry.value;
-
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildAreaHeader(context, areaName, areaTables.length),
-                // Website Area Box Container: rounded-lg border border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-800 p-3
-                Container(
-                  margin: const EdgeInsets.only(bottom: 16),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF1F2937) : const Color(0xFFF9FAFB),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: isDark ? const Color(0xFF374151) : const Color(0xFFE5E7EB),
-                    ),
-                  ),
-                  child: GridView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: crossAxisCount,
-                      crossAxisSpacing: 8,
-                      mainAxisSpacing: 8,
-                      childAspectRatio: childAspectRatio,
-                    ),
-                    itemCount: areaTables.length,
-                    itemBuilder: (context, idx) => _buildLayoutTile(context, areaTables[idx]),
-                  ),
-                ),
-              ],
-            );
-          }).toList(),
-        );
-      },
-    );
-  }
-
-  Widget _buildLayoutTile(BuildContext context, DiningTableModel table) {
-    final isDark = context.isDarkMode;
-    final isCalling = table.isCalling;
-    final isLocked = table.isLocked;
-    final isLockedByMe = table.isLockedByMe;
-
-    Color bgColor;
-    Color borderColor;
-    Color textColor;
-
-    // Website Tailwind color mappings:
-    // Available: border-green-300 bg-green-100
-    // Running: border-blue-300 bg-blue-100
-    // Reserved: border-red-300 bg-red-100
-    // Locked: border-orange-300 bg-orange-100 (or border-blue-300 bg-blue-100 opacity-90 if locked by me)
-    if (isLocked) {
-      if (isLockedByMe) {
-        bgColor = isDark ? const Color(0xFF1E3A8A).withAlpha(140) : const Color(0xFFDBEAFE);
-        borderColor = isDark ? const Color(0xFF3B82F6) : const Color(0xFF93C5FD);
-        textColor = isDark ? const Color(0xFF93C5FD) : const Color(0xFF1E40AF);
-      } else {
-        bgColor = isDark ? const Color(0xFF7C2D12).withAlpha(140) : const Color(0xFFFFEDD5);
-        borderColor = isDark ? const Color(0xFFEA580C) : const Color(0xFFFDBA74);
-        textColor = isDark ? const Color(0xFFFDBA74) : const Color(0xFF9A3412);
+    if (tables.isNotEmpty) {
+      final grouped = _groupByArea(tables);
+      for (final entry in grouped.entries) {
+        final nodes = TableLayoutMockData.fromDiningTables(tables, entry.key);
+        if (nodes.isNotEmpty) {
+          areaCanvases[entry.key] = nodes;
+        }
       }
-    } else if (table.isReserved) {
-      bgColor = isDark ? const Color(0xFF7F1D1D).withAlpha(140) : const Color(0xFFFEE2E2);
-      borderColor = isDark ? const Color(0xFFEF4444) : const Color(0xFFFCA5A5);
-      textColor = isDark ? const Color(0xFFFCA5A5) : const Color(0xFF991B1B);
-    } else if (table.isRunning || table.isOccupied) {
-      bgColor = isDark ? const Color(0xFF1E3A8A).withAlpha(140) : const Color(0xFFDBEAFE);
-      borderColor = isDark ? const Color(0xFF3B82F6) : const Color(0xFF93C5FD);
-      textColor = isDark ? const Color(0xFF93C5FD) : const Color(0xFF1E40AF);
-    } else {
-      // Available
-      bgColor = isDark ? const Color(0xFF064E3B).withAlpha(140) : const Color(0xFFDCFCE7);
-      borderColor = isDark ? const Color(0xFF059669) : const Color(0xFF86EFAC);
-      textColor = isDark ? const Color(0xFF86EFAC) : const Color(0xFF166534);
     }
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: () {
-          if (table.isOccupied) {
-            _showTableOrdersSheet(context, table);
-          } else {
-            _startOrderForTable(context, table);
-          }
-        },
-        borderRadius: BorderRadius.circular(10),
-        child: Container(
-          decoration: BoxDecoration(
-            color: bgColor,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: borderColor, width: 2.0),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-          child: Stack(
-            children: [
-              Center(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      table.tableCode,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                        color: textColor,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${table.capacity} Seat(s)',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w500,
-                        color: textColor.withAlpha(220),
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-              // Corner badges for live alert events (waiter app operational awareness)
-              if (isCalling)
-                Positioned(
-                  top: 0,
-                  right: 0,
-                  child: PulsingBadge(
-                    isPulsing: true,
-                    pulseColor: AppColors.statusCalling,
-                    child: Container(
-                      padding: const EdgeInsets.all(3),
-                      decoration: const BoxDecoration(
-                        color: AppColors.statusCalling,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.notifications_active, size: 8, color: Colors.white),
-                    ),
-                  ),
-                )
-              else if (table.hasNewOrder)
-                Positioned(
-                  top: 0,
-                  right: 0,
-                  child: Container(
-                    padding: const EdgeInsets.all(2),
-                    decoration: const BoxDecoration(
-                      color: Color(0xFFF59E0B),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(Icons.flash_on, size: 8, color: Colors.white),
-                  ),
-                )
-              else if (table.hasReadyFood)
-                Positioned(
-                  top: 0,
-                  right: 0,
-                  child: Container(
-                    padding: const EdgeInsets.all(2),
-                    decoration: const BoxDecoration(
-                      color: Color(0xFF0D9488),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(Icons.check, size: 8, color: Colors.white),
-                  ),
-                )
-              else if (table.hasBillRequested)
-                Positioned(
-                  top: 0,
-                  right: 0,
-                  child: Container(
-                    padding: const EdgeInsets.all(2),
-                    decoration: const BoxDecoration(
-                      color: Color(0xFFEAB308),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(Icons.receipt_long, size: 8, color: Colors.black87),
-                  ),
-                )
-              else if (isLocked)
-                Positioned(
-                  top: 0,
-                  right: 0,
-                  child: Icon(
-                    Icons.lock,
-                    size: 10,
-                    color: textColor,
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
+    // Merge mock reference data so Rooftop (T01-T10) and Bar (B1-B8) are always present
+    if (!areaCanvases.containsKey('Rooftop') || areaCanvases['Rooftop']!.isEmpty) {
+      areaCanvases['Rooftop'] = TableLayoutMockData.rooftopTables;
+    }
+    if (!areaCanvases.containsKey('Bar') || areaCanvases['Bar']!.isEmpty) {
+      areaCanvases['Bar'] = TableLayoutMockData.barTables;
+    }
+    if (!areaCanvases.containsKey('Sofa Seating') || areaCanvases['Sofa Seating']!.isEmpty) {
+      areaCanvases['Sofa Seating'] = TableLayoutMockData.sofaTables;
+    }
+
+    return ListView(
+      padding: const EdgeInsets.only(left: 16, right: 16, top: 8, bottom: 90),
+      children: [
+        ...areaCanvases.entries.map((entry) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 20),
+            child: FloorAreaCanvas(
+              areaName: entry.key,
+              tables: entry.value,
+              onTableTap: (node) {
+                final target = node.diningTable ??
+                    DiningTableModel(
+                      id: node.id,
+                      tableNumber: node.tableCode,
+                      tableCode: node.tableCode,
+                      capacity: node.capacity,
+                      area: node.area,
+                      status: node.status == TableLayoutStatus.vacant ? 'available' : 'running',
+                    );
+                if (target.isOccupied) {
+                  _showTableOrdersSheet(context, target);
+                } else {
+                  _startOrderForTable(context, target);
+                }
+              },
+            ),
+          );
+        }),
+        const SizedBox(height: 8),
+        const FloorLegendBar(),
+      ],
     );
   }
 
