@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
@@ -352,11 +353,60 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       const SizedBox(height: 16),
 
-                      // Server Connection Chip
-                      InkWell(
-                        onTap: () => _showServerSettings(context),
-                        borderRadius: BorderRadius.circular(20),
-                        child: Container(
+                      // Station Connection Status Badge (Does not expose internal server URL in release mode)
+                      if (!kReleaseMode)
+                        InkWell(
+                          onTap: () => _showServerSettings(context),
+                          borderRadius: BorderRadius.circular(20),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: context.cardColor,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: context.cardBorderColor),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withAlpha(isDark ? 20 : 8),
+                                  blurRadius: 4,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ],
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 8,
+                                  height: 8,
+                                  decoration: const BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: AppColors.statusCompleted,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: Text(
+                                    'Server: Connected',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: context.textPrimaryColor,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Icon(
+                                  Icons.tune,
+                                  size: 14,
+                                  color: isDark ? AppColors.brandBase : AppColors.brandPrimary,
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      else
+                        Container(
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                           decoration: BoxDecoration(
                             color: context.cardColor,
@@ -382,29 +432,17 @@ class _LoginScreenState extends State<LoginScreen> {
                                 ),
                               ),
                               const SizedBox(width: 8),
-                              Flexible(
-                                child: Text(
-                                  auth.baseUrl.isNotEmpty
-                                      ? 'Server: ${Uri.tryParse(auth.baseUrl)?.host ?? auth.baseUrl}'
-                                      : 'Server: bhojify.45-129-86-101.nip.io',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: context.textPrimaryColor,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
+                              Text(
+                                'Station Ready',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: context.textPrimaryColor,
                                 ),
-                              ),
-                              const SizedBox(width: 6),
-                              Icon(
-                                Icons.tune,
-                                size: 14,
-                                color: isDark ? AppColors.brandBase : AppColors.brandPrimary,
                               ),
                             ],
                           ),
                         ),
-                      ),
 
                       const SizedBox(height: 28),
 

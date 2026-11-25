@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
@@ -631,53 +632,55 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       Divider(color: context.cardBorderColor, height: 1),
                       const SizedBox(height: 14),
 
-                      // Server URL & Ping
-                      TextField(
-                        controller: _urlController,
-                        decoration: InputDecoration(
-                          labelText: 'Restaurant Server Base URL',
-                          hintText: 'https://bhojify.45-129-86-101.nip.io/restaurant/terrace-tales',
-                          suffixIcon: IconButton(
-                            icon: Icon(
-                              Icons.check,
-                              color: isDark ? AppColors.brandBase : AppColors.brandPrimary,
+                      // Server URL & Ping (Hidden in release mode to not expose internal URLs)
+                      if (!kReleaseMode) ...[
+                        TextField(
+                          controller: _urlController,
+                          decoration: InputDecoration(
+                            labelText: 'Restaurant Server Base URL',
+                            hintText: 'https://bhojify.45-129-86-101.nip.io/restaurant/terrace-tales',
+                            suffixIcon: IconButton(
+                              icon: Icon(
+                                Icons.check,
+                                color: isDark ? AppColors.brandBase : AppColors.brandPrimary,
+                              ),
+                              onPressed: () {
+                                final url = _urlController.text.trim();
+                                context.read<AuthProvider>().updateBaseUrl(url);
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('Server URL updated!')),
+                                );
+                              },
                             ),
-                            onPressed: () {
-                              final url = _urlController.text.trim();
-                              context.read<AuthProvider>().updateBaseUrl(url);
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('Server URL updated!')),
-                              );
-                            },
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          ActionChip(
-                            avatar: Icon(
-                              Icons.cloud_done,
-                              size: 14,
-                              color: isDark ? AppColors.brandBase : AppColors.brandPrimary,
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            ActionChip(
+                              avatar: Icon(
+                                Icons.cloud_done,
+                                size: 14,
+                                color: isDark ? AppColors.brandBase : AppColors.brandPrimary,
+                              ),
+                              label: const Text('Reset to Bhojify Server', style: TextStyle(fontSize: 11)),
+                              backgroundColor: context.surfaceColor,
+                              side: BorderSide(color: context.cardBorderColor),
+                              onPressed: () {
+                                _urlController.text = 'https://bhojify.45-129-86-101.nip.io/restaurant/terrace-tales';
+                                context.read<AuthProvider>().updateBaseUrl('https://bhojify.45-129-86-101.nip.io/restaurant/terrace-tales');
+                              },
                             ),
-                            label: const Text('Reset to Bhojify Server', style: TextStyle(fontSize: 11)),
-                            backgroundColor: context.surfaceColor,
-                            side: BorderSide(color: context.cardBorderColor),
-                            onPressed: () {
-                              _urlController.text = 'https://bhojify.45-129-86-101.nip.io/restaurant/terrace-tales';
-                              context.read<AuthProvider>().updateBaseUrl('https://bhojify.45-129-86-101.nip.io/restaurant/terrace-tales');
-                            },
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                      ],
                       Row(
                         children: [
                           OutlinedButton.icon(
                             onPressed: settings.isTestingConnection
                                 ? null
-                                : () => settings.testServerConnection(_urlController.text.trim()),
+                                : () => settings.testServerConnection(settings.baseUrl),
                             icon: settings.isTestingConnection
                                 ? const SizedBox(
                                     width: 14,
