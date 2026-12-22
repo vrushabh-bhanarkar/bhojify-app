@@ -215,10 +215,13 @@ class _LiveOperationsScreenState extends State<LiveOperationsScreen> {
       addedOrderIds.add(ord.id);
     }
 
-    // 2. Needs Confirmation Items (scoped strictly to logged-in waiter or unassigned floor rounds)
+    // 2. Needs Confirmation Items (scoped strictly to logged-in waiter or unassigned table rounds)
     for (final c in liveOps.needsConfirmationList) {
+      final tableUnassigned = c.tableId > 0 &&
+          ApiClient.getWaiterForTable(c.tableId) == null &&
+          ApiClient.getBackupWaiterForTable(c.tableId) == null;
       if (myWaiterId != null &&
-          !ApiClient.isOrderBelongingToWaiter(c.orderId, myWaiterId, tableId: c.tableId, allowUnassigned: !hasAssigned)) {
+          !ApiClient.isOrderBelongingToWaiter(c.orderId, myWaiterId, tableId: c.tableId, allowUnassigned: !hasAssigned || tableUnassigned)) {
         continue;
       }
 
@@ -275,8 +278,11 @@ class _LiveOperationsScreenState extends State<LiveOperationsScreen> {
       if (addedKotIds.contains(pKotId) || (p.orderId > 0 && addedOrderIds.contains(p.orderId))) {
         continue;
       }
+      final tableUnassigned = p.tableId > 0 &&
+          ApiClient.getWaiterForTable(p.tableId) == null &&
+          ApiClient.getBackupWaiterForTable(p.tableId) == null;
       if (myWaiterId != null &&
-          !ApiClient.isOrderBelongingToWaiter(p.orderId, myWaiterId, tableId: p.tableId, allowUnassigned: !hasAssigned)) {
+          !ApiClient.isOrderBelongingToWaiter(p.orderId, myWaiterId, tableId: p.tableId, allowUnassigned: !hasAssigned || tableUnassigned)) {
         continue;
       }
 

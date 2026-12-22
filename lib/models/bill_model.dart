@@ -1,3 +1,5 @@
+import '../core/utils/date_time_utils.dart';
+
 class BillItemModel {
   final int id;
   final String name;
@@ -75,7 +77,7 @@ class BillPaymentRecord {
     return BillPaymentRecord(
       method: json['method']?.toString().toLowerCase() ?? 'cash',
       amount: json['amount'] is num ? (json['amount'] as num).toDouble() : double.tryParse(json['amount']?.toString() ?? '0') ?? 0.0,
-      timestamp: json['timestamp'] != null ? (DateTime.tryParse(json['timestamp'].toString()) ?? DateTime.now()) : DateTime.now(),
+      timestamp: parseServerDateTime(json['timestamp']),
     );
   }
 

@@ -83,14 +83,17 @@ class LiveOperationsProvider extends ChangeNotifier {
     final myWaiterId = _storage.waiterUser?.id;
     if (myWaiterId == null) return raw;
     final hasAssigned = ApiClient.hasAnyTableAssigned(myWaiterId);
-    return raw
-        .where((item) => ApiClient.isOrderBelongingToWaiter(
-              item.orderId,
-              myWaiterId,
-              tableId: item.tableId,
-              allowUnassigned: !hasAssigned,
-            ))
-        .toList();
+    return raw.where((item) {
+      final tableUnassigned = item.tableId > 0 &&
+          ApiClient.getWaiterForTable(item.tableId) == null &&
+          ApiClient.getBackupWaiterForTable(item.tableId) == null;
+      return ApiClient.isOrderBelongingToWaiter(
+        item.orderId,
+        myWaiterId,
+        tableId: item.tableId,
+        allowUnassigned: !hasAssigned || tableUnassigned,
+      );
+    }).toList();
   }
 
   bool get _canFetch =>
@@ -162,7 +165,9 @@ class LiveOperationsProvider extends ChangeNotifier {
                   orderId: p.orderId,
                   tableId: p.tableId,
                   tableCode: p.tableNumber,
-                  waitingSeconds: DateTime.now().difference(p.createdAt).inSeconds.clamp(0, 86400),
+                  waitingSeconds: p.waitingSeconds > 0
+                      ? p.waitingSeconds
+                      : DateTime.now().difference(p.createdAt).inSeconds.clamp(0, 86400),
                   receivedAt: p.createdAt,
                 ),
               );
@@ -227,11 +232,14 @@ class LiveOperationsProvider extends ChangeNotifier {
 
         // 2. Detect New Needs-Confirmation Orders (filtered for this waiter)
         for (final item in _summary!.needsConfirmation) {
+          final tableUnassigned = item.tableId > 0 &&
+              ApiClient.getWaiterForTable(item.tableId) == null &&
+              ApiClient.getBackupWaiterForTable(item.tableId) == null;
           final isForMe = ApiClient.isOrderBelongingToWaiter(
             item.orderId,
             myWaiterId,
             tableId: item.tableId,
-            allowUnassigned: !hasAssigned,
+            allowUnassigned: !hasAssigned || tableUnassigned,
           );
           if (!isForMe) continue;
 

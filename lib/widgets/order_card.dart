@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../core/constants/app_colors.dart';
 import '../core/services/storage_service.dart';
+import '../core/utils/date_time_utils.dart';
 import '../models/order_model.dart';
 import 'status_chip.dart';
 
@@ -127,7 +128,7 @@ class OrderCard extends StatelessWidget {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          '${order.guestCount} Guests • ${DateFormat('h:mm a').format(order.createdAt)}',
+                          '${order.guestCount} Guests • ${formatIndianTime(order.createdAt)}',
                           style: TextStyle(
                             fontSize: 11,
                             color: context.textMutedColor,

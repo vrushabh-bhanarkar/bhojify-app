@@ -25,8 +25,8 @@ class PosMenuProvider extends ChangeNotifier {
   String _selectedType = 'all'; // 'all', 'veg', 'non_veg', 'egg'
   String _orderType = 'dine_in'; // 'dine_in', 'pickup', 'delivery'
 
-  // Order Cart state
-  final Map<int, CartItemModel> _cart = {};
+  // Order Cart state (keyed by item+variation+modifiers cartKey)
+  final Map<String, CartItemModel> _cart = {};
   DiningTableModel? _selectedTable;
   int _guestCount = 2;
   String _orderNotes = '';
@@ -39,6 +39,7 @@ class PosMenuProvider extends ChangeNotifier {
   double? _calculatedExtraCharges;
   double? _calculatedDiscount;
   double? _calculatedGrandTotal;
+  List<String> _appliedOffers = const [];
 
   bool get _canFetch =>
       _storage.isDemoMode ||
@@ -69,7 +70,14 @@ class PosMenuProvider extends ChangeNotifier {
   String get orderType => _orderType;
 
   void setOrderType(String type) {
+    if (_orderType == type) return;
     _orderType = type;
+    if (type != 'dine_in' && _selectedTable != null) {
+      if (_selectedTable!.id > 0) {
+        _api.unlockTable(_selectedTable!.id);
+      }
+      _selectedTable = null;
+    }
     _recalculateTotals();
     notifyListeners();
   }
@@ -86,7 +94,11 @@ class PosMenuProvider extends ChangeNotifier {
   double? get taxes => _calculatedTaxes;
   double? get extraCharges => _calculatedExtraCharges;
   double? get discount => _calculatedDiscount;
+  List<String> get appliedOffers => _appliedOffers;
   String? get lastError => _lastError;
+
+  int itemQuantityInCart(int itemId) =>
+      _cart.values.where((c) => c.item.id == itemId).fold(0, (sum, c) => sum + c.quantity);
 
   List<MenuItemModel> get filteredItems {
     return _menuItems.where((item) {
@@ -135,10 +147,19 @@ class PosMenuProvider extends ChangeNotifier {
     }
     _selectedTable = table;
     if (table != null) {
+      final orderTypeChanged = _orderType != 'dine_in';
+      if (orderTypeChanged) {
+        _orderType = 'dine_in';
+      }
       // Automatically lock table for this waiter when entering POS
       _api.lockTable(table.id);
       if (table.guestCount > 0) {
-        _guestCount = table.guestCount;
+        _guestCount = table.guestCount.clamp(1, 30);
+      } else if (table.occupiedPaxTotal > 0) {
+        _guestCount = table.occupiedPaxTotal.clamp(1, 30);
+      }
+      if (orderTypeChanged && _cart.isNotEmpty) {
+        _recalculateTotals();
       }
     }
     notifyListeners();
@@ -154,36 +175,82 @@ class PosMenuProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  void addToCart(MenuItemModel item) {
-    if (_cart.containsKey(item.id)) {
-      _cart[item.id]!.quantity++;
+  void addToCart(
+    MenuItemModel item, {
+    int quantity = 1,
+    int? variationId,
+    String? variationName,
+    double? variationPrice,
+    List<int> modifierIds = const [],
+    List<Map<String, dynamic>> modifierDetails = const [],
+  }) {
+    final candidate = CartItemModel(
+      item: item,
+      quantity: quantity,
+      selectedVariationId: variationId,
+      selectedVariationName: variationName,
+      selectedVariationPrice: variationPrice,
+      selectedModifiers: modifierIds,
+      selectedModifierDetails: modifierDetails,
+    );
+    final key = candidate.cartKey;
+    if (_cart.containsKey(key)) {
+      _cart[key]!.quantity += quantity;
     } else {
-      _cart[item.id] = CartItemModel(item: item, quantity: 1);
+      _cart[key] = candidate;
     }
     _recalculateTotals();
     notifyListeners();
   }
 
-  void decrementQuantity(int itemId) {
-    if (!_cart.containsKey(itemId)) return;
-    if (_cart[itemId]!.quantity > 1) {
-      _cart[itemId]!.quantity--;
+  void incrementCartItem(String cartKey) {
+    final entry = _cart[cartKey];
+    if (entry == null) return;
+    entry.quantity++;
+    _recalculateTotals();
+    notifyListeners();
+  }
+
+  void decrementCartItem(String cartKey) {
+    final entry = _cart[cartKey];
+    if (entry == null) return;
+    if (entry.quantity > 1) {
+      entry.quantity--;
     } else {
-      _cart.remove(itemId);
+      _cart.remove(cartKey);
     }
     _recalculateTotals();
     notifyListeners();
   }
 
-  void updateItemNotes(int itemId, String notes) {
-    if (_cart.containsKey(itemId)) {
-      _cart[itemId]!.notes = notes;
+  void decrementQuantity(int itemId, {String? cartKey}) {
+    final targetKey = cartKey ??
+        _cart.entries
+            .where((e) => e.value.item.id == itemId)
+            .map((e) => e.key)
+            .lastOrNull;
+    if (targetKey == null) return;
+    decrementCartItem(targetKey);
+  }
+
+  void updateItemNotes(int itemId, String notes, {String? cartKey}) {
+    final targetKey = cartKey ??
+        _cart.entries
+            .where((e) => e.value.item.id == itemId)
+            .map((e) => e.key)
+            .firstOrNull;
+    if (targetKey != null && _cart.containsKey(targetKey)) {
+      _cart[targetKey]!.notes = notes;
       notifyListeners();
     }
   }
 
-  void removeFromCart(int itemId) {
-    _cart.remove(itemId);
+  void removeFromCart(int itemId, {String? cartKey}) {
+    if (cartKey != null) {
+      _cart.remove(cartKey);
+    } else {
+      _cart.removeWhere((_, v) => v.item.id == itemId);
+    }
     _recalculateTotals();
     notifyListeners();
   }
@@ -200,14 +267,37 @@ class PosMenuProvider extends ChangeNotifier {
     }
   }
 
-  void clearCart() {
-    _cart.clear();
-    _orderNotes = '';
+  void _resetCalculatedTotals() {
     _calculatedSubtotal = null;
     _calculatedTaxes = null;
     _calculatedExtraCharges = null;
     _calculatedDiscount = null;
     _calculatedGrandTotal = null;
+    _appliedOffers = const [];
+  }
+
+  static double? _parseNum(dynamic val) {
+    if (val == null) return null;
+    if (val is num) return val.toDouble();
+    final cleaned = val.toString().replaceAll(RegExp(r'[^0-9.\-]'), '');
+    if (cleaned.isEmpty) return null;
+    return double.tryParse(cleaned);
+  }
+
+  static double? _pickNum(Map<String, dynamic> map, List<String> keys) {
+    for (final k in keys) {
+      if (map.containsKey(k) && map[k] != null) {
+        final parsed = _parseNum(map[k]);
+        if (parsed != null) return parsed;
+      }
+    }
+    return null;
+  }
+
+  void clearCart() {
+    _cart.clear();
+    _orderNotes = '';
+    _resetCalculatedTotals();
     if (_selectedTable != null) {
       _api.unlockTable(_selectedTable!.id);
     }
@@ -217,7 +307,7 @@ class PosMenuProvider extends ChangeNotifier {
   /// Recalculates cart total using POST /api/v1/waiter/pos/calculate-total
   Future<void> _recalculateTotals() async {
     if (_cart.isEmpty) {
-      _calculatedGrandTotal = null;
+      _resetCalculatedTotals();
       return;
     }
 
@@ -228,11 +318,35 @@ class PosMenuProvider extends ChangeNotifier {
       };
       final res = await _api.calculatePosTotal(payload);
       if (res != null) {
-        _calculatedSubtotal = (res['subtotal'] ?? res['sub_total'] as num?)?.toDouble();
-        _calculatedTaxes = (res['total_tax_amount'] ?? res['taxes_amount'] ?? res['tax'] as num?)?.toDouble();
-        _calculatedExtraCharges = (res['service_total'] ?? res['extra_charges'] as num?)?.toDouble();
-        _calculatedDiscount = (res['discount_amount'] ?? res['discount'] as num?)?.toDouble();
-        _calculatedGrandTotal = (res['total'] ?? res['grand_total'] as num?)?.toDouble();
+        final totalsMap = res['totals'] is Map<String, dynamic>
+            ? res['totals'] as Map<String, dynamic>
+            : (res['summary'] is Map<String, dynamic> ? res['summary'] as Map<String, dynamic> : res);
+
+        _calculatedSubtotal = _pickNum(totalsMap, ['subtotal', 'sub_total', 'items_subtotal']) ??
+            _pickNum(res, ['subtotal', 'sub_total', 'items_subtotal']);
+        _calculatedTaxes = _pickNum(totalsMap, ['total_tax_amount', 'taxes_amount', 'tax_amount', 'tax']) ??
+            _pickNum(res, ['total_tax_amount', 'taxes_amount', 'tax_amount', 'tax']);
+        _calculatedExtraCharges = _pickNum(totalsMap, ['service_total', 'extra_charges', 'extra_charges_amount']) ??
+            _pickNum(res, ['service_total', 'extra_charges', 'extra_charges_amount']);
+        _calculatedDiscount = _pickNum(totalsMap, ['discount_amount', 'discount', 'offer_discount_amount', 'offer_discount']) ??
+            _pickNum(res, ['discount_amount', 'discount', 'offer_discount_amount', 'offer_discount']);
+        _calculatedGrandTotal = _pickNum(totalsMap, ['total', 'grand_total', 'net_total', 'payable_amount']) ??
+            _pickNum(res, ['total', 'grand_total', 'net_total', 'payable_amount']);
+
+        final rawOffers = res['applied_offers'] ?? totalsMap['applied_offers'] ?? res['offers'];
+        final offerNames = <String>[];
+        if (rawOffers is List) {
+          for (final o in rawOffers) {
+            if (o is Map && o['name'] != null) {
+              offerNames.add(o['name'].toString());
+            } else if (o != null && o.toString().isNotEmpty) {
+              offerNames.add(o.toString());
+            }
+          }
+        } else if (res['offer_name'] != null && res['offer_name'].toString().isNotEmpty) {
+          offerNames.add(res['offer_name'].toString());
+        }
+        _appliedOffers = offerNames;
         notifyListeners();
       }
     } catch (_) {
@@ -320,8 +434,12 @@ class PosMenuProvider extends ChangeNotifier {
         }
       }
 
-      final effectiveTableId = _selectedTable?.id ?? 0;
-      final effectiveTableNum = _selectedTable?.tableNumber ?? (_orderType == 'pickup' ? 'Pickup' : 'Delivery');
+      final isDineIn = _orderType == 'dine_in';
+      final effectiveTableId = isDineIn ? (_selectedTable?.id ?? 0) : 0;
+      final effectiveTableNum = isDineIn
+          ? (_selectedTable?.tableNumber ?? 'Table')
+          : (_orderType == 'pickup' ? 'Pickup' : 'Delivery');
+      final effectiveGuestCount = isDineIn ? _guestCount : 1;
 
       // Otherwise, create new Order & KOT via POST /api/v1/waiter/pos/orders
       order ??= await _api.submitOrder(
@@ -329,19 +447,20 @@ class PosMenuProvider extends ChangeNotifier {
         tableNumber: effectiveTableNum,
         waiterId: waiterId,
         waiterName: waiterName,
-        guestCount: _guestCount,
+        guestCount: effectiveGuestCount,
+        orderType: _orderType,
         notes: _orderNotes.isNotEmpty ? _orderNotes : null,
         items: itemsJson,
       );
 
       if (order != null) {
         _audio.playSuccess();
-        final finishedTableId = _selectedTable?.id;
+        final finishedTableId = isDineIn ? _selectedTable?.id : null;
         _cart.clear();
         _orderNotes = '';
-        _calculatedGrandTotal = null;
+        _resetCalculatedTotals();
         // Keep table active state in sync if a table was used
-        if (_selectedTable != null) {
+        if (isDineIn && _selectedTable != null) {
           _selectedTable = _selectedTable!.copyWith(
             activeOrderId: order.id,
             status: 'occupied',

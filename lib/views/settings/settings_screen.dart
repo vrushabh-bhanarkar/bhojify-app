@@ -770,7 +770,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Version 1.0.1 (Build 2)',
+                        'Version 1.0.2 (Build 3)',
                         textAlign: TextAlign.center,
                         style: TextStyle(fontSize: 12, color: context.textSecondaryColor),
                       ),

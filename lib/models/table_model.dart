@@ -27,9 +27,20 @@ class DiningTableModel {
   final int pendingConfirmationsCount;
   final int readyRoundsCount;
   final bool isReservationActive;
+  final String? reservationTime;
+  final String? reservationCustomer;
+  final int? reservationPartySize;
   final List<dynamic> runningOrders;
   final int runningOrdersCount;
   final Map<String, dynamic>? activeOrder;
+  final double? posX;
+  final double? posY;
+  final double? layoutWidth;
+  final double? layoutHeight;
+  final double layoutRotation;
+  final String? layoutShape;
+  final double? canvasWidth;
+  final double? canvasHeight;
 
   const DiningTableModel({
     required this.id,
@@ -60,16 +71,29 @@ class DiningTableModel {
     this.pendingConfirmationsCount = 0,
     this.readyRoundsCount = 0,
     this.isReservationActive = false,
+    this.reservationTime,
+    this.reservationCustomer,
+    this.reservationPartySize,
     this.runningOrders = const [],
     this.runningOrdersCount = 0,
     this.activeOrder,
+    this.posX,
+    this.posY,
+    this.layoutWidth,
+    this.layoutHeight,
+    this.layoutRotation = 0.0,
+    this.layoutShape,
+    this.canvasWidth,
+    this.canvasHeight,
   })  : tableCode = tableCode ?? tableNumber,
         availableStatus = availableStatus ?? status;
 
   bool get isVacant =>
-      availableStatus == 'available' ||
-      status == 'vacant' ||
-      status == 'available';
+      !isOccupied &&
+      !isReserved &&
+      (availableStatus == 'available' ||
+          status == 'vacant' ||
+          status == 'available');
 
   bool get isRunning =>
       availableStatus == 'running' ||
@@ -97,16 +121,23 @@ class DiningTableModel {
       status == 'reserved' ||
       isReservationActive;
 
+  String get effectiveStatus {
+    if (isCalling) return 'calling';
+    if (isOccupied) return 'running';
+    if (isReserved) return 'reserved';
+    return availableStatus;
+  }
+
   bool isAssignedTo(int? wid) => wid != null && (waiterId == wid || backupWaiterId == wid);
 
   bool get hasNewOrder =>
       pendingConfirmationsCount > 0 ||
       runningOrders.any((o) =>
           o is Map &&
-          ['waiting_for_confirmation', 'waiting confirmation', 'new_order', 'placed', 'pending', 'submitted', 'ordered']
+          ['waiting_for_confirmation', 'waiting confirmation', 'pending_confirmation', 'pending confirmation', 'new_order', 'placed', 'pending', 'submitted', 'ordered']
               .contains((o['order_status'] ?? o['status'])?.toString().toLowerCase())) ||
       (activeOrder != null &&
-          ['waiting_for_confirmation', 'waiting confirmation', 'new_order', 'placed', 'pending', 'submitted', 'ordered']
+          ['waiting_for_confirmation', 'waiting confirmation', 'pending_confirmation', 'pending confirmation', 'new_order', 'placed', 'pending', 'submitted', 'ordered']
               .contains((activeOrder!['order_status'] ?? activeOrder!['status'])?.toString().toLowerCase()));
 
   bool get hasReadyFood =>
@@ -128,6 +159,19 @@ class DiningTableModel {
       (activeOrder != null &&
           ['billed', 'payment_due', 'bill_requested']
               .contains((activeOrder!['order_status'] ?? activeOrder!['status'])?.toString().toLowerCase()));
+
+  bool get hasServedOrder =>
+      runningOrders.any((o) =>
+          o is Map &&
+          ['served', 'food_served', 'food served']
+              .contains((o['order_status'] ?? o['status'])?.toString().toLowerCase())) ||
+      (activeOrder != null &&
+          ['served', 'food_served', 'food served']
+              .contains((activeOrder!['order_status'] ?? activeOrder!['status'])?.toString().toLowerCase()));
+
+  /// True once food is served (or no pending/ready food remains on an occupied table)
+  /// so the waiter can mark the table as completed and make it available again.
+  bool get canCompleteTable => isOccupied && !hasNewOrder && !hasReadyFood;
 
   factory DiningTableModel.fromJson(Map<String, dynamic> json) {
     // Extract lock info
@@ -172,14 +216,21 @@ class DiningTableModel {
           : int.tryParse(json['session_lock']['user_id']?.toString() ?? '');
     }
 
-    // Extract running orders
+    // Extract running orders (excluding already completed/cancelled orders)
     List<dynamic> running = [];
-    if (json['running_orders'] is List) {
-      running = json['running_orders'];
-    } else if (json['unpaid_orders'] is List) {
-      running = json['unpaid_orders'];
-    } else if (json['orders'] is List) {
-      running = json['orders'];
+    final rawRunning = json['running_orders'] is List
+        ? json['running_orders'] as List
+        : (json['unpaid_orders'] is List
+            ? json['unpaid_orders'] as List
+            : (json['orders'] is List ? json['orders'] as List : const []));
+    for (final ro in rawRunning) {
+      if (ro is Map) {
+        final st = (ro['order_status'] ?? ro['status'] ?? '').toString().toLowerCase().trim();
+        if (st == 'completed' || st == 'cancelled' || st == 'canceled' || st == 'declined') {
+          continue;
+        }
+      }
+      running.add(ro);
     }
 
     final int runningCount = json['running_orders_count'] is int
@@ -240,21 +291,25 @@ class DiningTableModel {
       availStatus = (st == 'active' ? (running.isNotEmpty ? 'running' : 'available') : st);
     }
 
+    int? parseIntNullable(dynamic v) =>
+        v == null ? null : (v is int ? v : int.tryParse(v.toString()));
+
+    double? parseDoubleNullable(dynamic v) =>
+        v == null ? null : (v is num ? v.toDouble() : double.tryParse(v.toString()));
+
     // Extract assigned waiter
-    int? wId = json['waiter_id'] is int
-        ? json['waiter_id']
-        : int.tryParse(json['waiter_id']?.toString() ?? '');
+    int? wId = parseIntNullable(json['waiter_id'] ?? json['assigned_waiter_id']);
     String? wName = json['waiter_name']?.toString();
+    int? bwId = parseIntNullable(json['backup_waiter_id']);
 
     if (json['assigned_waiter'] is Map) {
-      wId ??= json['assigned_waiter']['id'] is int
-          ? json['assigned_waiter']['id']
-          : int.tryParse(json['assigned_waiter']['id']?.toString() ?? '');
+      wId ??= parseIntNullable(
+        json['assigned_waiter']['primary_waiter_id'] ?? json['assigned_waiter']['id'],
+      );
       wName ??= json['assigned_waiter']['name']?.toString();
+      bwId ??= parseIntNullable(json['assigned_waiter']['backup_waiter_id']);
     } else if (json['waiter'] is Map) {
-      wId ??= json['waiter']['id'] is int
-          ? json['waiter']['id']
-          : int.tryParse(json['waiter']['id']?.toString() ?? '');
+      wId ??= parseIntNullable(json['waiter']['id']);
       wName ??= json['waiter']['name']?.toString();
     }
 
@@ -293,17 +348,57 @@ class DiningTableModel {
       if (ro is Map) {
         final st = ro['status']?.toString().toLowerCase() ?? '';
         final ost = ro['order_status']?.toString().toLowerCase() ?? '';
-        if (st == 'waiting_for_confirmation' || ost == 'waiting_for_confirmation' || st == 'new_order') {
-          pendingConfirmationsCount++;
+        if (st == 'waiting_for_confirmation' ||
+            ost == 'waiting_for_confirmation' ||
+            st == 'pending_confirmation' ||
+            ost == 'pending_confirmation' ||
+            st == 'new_order') {
+          if (json['pending_confirmation_count'] == null && json['pending_confirmations_count'] == null) {
+            pendingConfirmationsCount++;
+          }
         }
         if (st == 'ready' || st == 'food_ready' || ost == 'food_ready' || st == 'ready_to_serve') {
-          readyRoundsCount++;
+          if (json['ready_to_serve_count'] == null && json['ready_rounds_count'] == null) {
+            readyRoundsCount++;
+          }
         }
         if (st == 'billed' || st == 'payment_due' || st == 'bill_requested') {
-          billRequestsCount++;
+          if (json['bill_requests_count'] == null) {
+            billRequestsCount++;
+          }
         }
       }
     }
+
+    final rawResFlag = json['is_reservation_active'];
+    final resMap = json['reservation'] is Map ? Map<String, dynamic>.from(json['reservation'] as Map) : null;
+    final resOrderStatus = json['current_reservation_order_status']?.toString().toLowerCase().trim();
+    final bool hasResActive = rawResFlag == true ||
+        rawResFlag == 1 ||
+        rawResFlag?.toString().toLowerCase() == 'true' ||
+        rawResFlag?.toString() == '1' ||
+        json['reservation_id'] != null ||
+        resMap != null ||
+        (resOrderStatus != null &&
+            resOrderStatus.isNotEmpty &&
+            resOrderStatus != 'null' &&
+            !['cancelled', 'canceled', 'completed', 'no_show'].contains(resOrderStatus)) ||
+        availStatus == 'reserved';
+
+    if (hasResActive && availStatus == 'available' && running.isEmpty && orderId == null) {
+      availStatus = 'reserved';
+    }
+
+    String? resTime = resMap?['reservation_date_time']?.toString() ??
+        resMap?['time_slot']?.toString() ??
+        resMap?['slot_time']?.toString() ??
+        json['reservation_time']?.toString();
+    String? resCustomer = resMap?['customer_name']?.toString() ??
+        (resMap?['customer'] is Map ? resMap!['customer']['name']?.toString() : null) ??
+        json['reservation_customer']?.toString();
+    int? resPartySize = resMap?['party_size'] is int
+        ? resMap!['party_size'] as int
+        : int.tryParse((resMap?['party_size'] ?? resMap?['number_of_pax'] ?? json['reservation_party_size'])?.toString() ?? '');
 
     return DiningTableModel(
       id: json['id'] is int ? json['id'] : int.tryParse(json['id'].toString()) ?? 0,
@@ -316,9 +411,7 @@ class DiningTableModel {
       availableStatus: availStatus,
       waiterId: wId,
       waiterName: wName,
-      backupWaiterId: json['backup_waiter_id'] is int
-          ? json['backup_waiter_id']
-          : int.tryParse(json['backup_waiter_id']?.toString() ?? ''),
+      backupWaiterId: bwId,
       backupWaiterName: json['backup_waiter_name']?.toString() ??
           (json['backup_waiter'] is Map ? json['backup_waiter']['name']?.toString() : null),
       activeOrderId: orderId,
@@ -338,10 +431,21 @@ class DiningTableModel {
       billRequestsCount: billRequestsCount,
       pendingConfirmationsCount: pendingConfirmationsCount,
       readyRoundsCount: readyRoundsCount,
-      isReservationActive: json['is_reservation_active'] == true,
+      isReservationActive: hasResActive,
+      reservationTime: resTime,
+      reservationCustomer: resCustomer,
+      reservationPartySize: resPartySize,
       runningOrders: running,
       runningOrdersCount: runningCount,
       activeOrder: activeOrderMap,
+      posX: parseDoubleNullable(json['pos_x']),
+      posY: parseDoubleNullable(json['pos_y']),
+      layoutWidth: parseDoubleNullable(json['width']),
+      layoutHeight: parseDoubleNullable(json['height']),
+      layoutRotation: parseDoubleNullable(json['rotation']) ?? 0.0,
+      layoutShape: json['shape']?.toString().trim().toLowerCase(),
+      canvasWidth: parseDoubleNullable(json['canvas_width']),
+      canvasHeight: parseDoubleNullable(json['canvas_height']),
     );
   }
 
@@ -375,9 +479,20 @@ class DiningTableModel {
       'pending_confirmations_count': pendingConfirmationsCount,
       'ready_rounds_count': readyRoundsCount,
       'is_reservation_active': isReservationActive,
+      if (reservationTime != null) 'reservation_time': reservationTime,
+      if (reservationCustomer != null) 'reservation_customer': reservationCustomer,
+      if (reservationPartySize != null) 'reservation_party_size': reservationPartySize,
       'running_orders': runningOrders,
       'running_orders_count': runningOrdersCount,
       'active_order': activeOrder,
+      if (posX != null) 'pos_x': posX,
+      if (posY != null) 'pos_y': posY,
+      if (layoutWidth != null) 'width': layoutWidth,
+      if (layoutHeight != null) 'height': layoutHeight,
+      if (layoutRotation != 0.0) 'rotation': layoutRotation,
+      if (layoutShape != null) 'shape': layoutShape,
+      if (canvasWidth != null) 'canvas_width': canvasWidth,
+      if (canvasHeight != null) 'canvas_height': canvasHeight,
     };
   }
 
@@ -410,9 +525,20 @@ class DiningTableModel {
     int? pendingConfirmationsCount,
     int? readyRoundsCount,
     bool? isReservationActive,
+    String? reservationTime,
+    String? reservationCustomer,
+    int? reservationPartySize,
     List<dynamic>? runningOrders,
     int? runningOrdersCount,
     Map<String, dynamic>? activeOrder,
+    double? posX,
+    double? posY,
+    double? layoutWidth,
+    double? layoutHeight,
+    double? layoutRotation,
+    String? layoutShape,
+    double? canvasWidth,
+    double? canvasHeight,
   }) {
     return DiningTableModel(
       id: id ?? this.id,
@@ -443,9 +569,20 @@ class DiningTableModel {
       pendingConfirmationsCount: pendingConfirmationsCount ?? this.pendingConfirmationsCount,
       readyRoundsCount: readyRoundsCount ?? this.readyRoundsCount,
       isReservationActive: isReservationActive ?? this.isReservationActive,
+      reservationTime: reservationTime ?? this.reservationTime,
+      reservationCustomer: reservationCustomer ?? this.reservationCustomer,
+      reservationPartySize: reservationPartySize ?? this.reservationPartySize,
       runningOrders: runningOrders ?? this.runningOrders,
       runningOrdersCount: runningOrdersCount ?? this.runningOrdersCount,
       activeOrder: activeOrder ?? this.activeOrder,
+      posX: posX ?? this.posX,
+      posY: posY ?? this.posY,
+      layoutWidth: layoutWidth ?? this.layoutWidth,
+      layoutHeight: layoutHeight ?? this.layoutHeight,
+      layoutRotation: layoutRotation ?? this.layoutRotation,
+      layoutShape: layoutShape ?? this.layoutShape,
+      canvasWidth: canvasWidth ?? this.canvasWidth,
+      canvasHeight: canvasHeight ?? this.canvasHeight,
     );
   }
 

@@ -460,25 +460,20 @@ class _TableLayoutScreenState extends State<TableLayoutScreen> {
 
     // Check if live tables exist in provider
     if (provider.tables.isNotEmpty) {
-      final areaNames = provider.areas;
+      final areaNames = provider.areas.where((a) => a != 'All');
       for (final area in areaNames) {
         final list = TableLayoutMockData.fromDiningTables(provider.tables, area);
         if (list.isNotEmpty) {
           result[area] = list;
         }
       }
+      if (result.isNotEmpty) return result;
     }
 
-    // Merge mock reference data so Rooftop (T01-T10) and Bar (B1-B8) are always present
-    if (!result.containsKey('Rooftop') || result['Rooftop']!.isEmpty) {
-      result['Rooftop'] = TableLayoutMockData.rooftopTables;
-    }
-    if (!result.containsKey('Bar') || result['Bar']!.isEmpty) {
-      result['Bar'] = TableLayoutMockData.barTables;
-    }
-    if (!result.containsKey('Sofa Seating') || result['Sofa Seating']!.isEmpty) {
-      result['Sofa Seating'] = TableLayoutMockData.sofaTables;
-    }
+    // Fallback to mock reference data only when live tables are empty
+    result['Rooftop'] = TableLayoutMockData.rooftopTables;
+    result['Bar'] = TableLayoutMockData.barTables;
+    result['Sofa Seating'] = TableLayoutMockData.sofaTables;
 
     return result;
   }

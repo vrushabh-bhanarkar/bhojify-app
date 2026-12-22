@@ -235,8 +235,10 @@ class _LoginScreenState extends State<LoginScreen> {
       if (mounted) {
         setState(() => _isLoggingIn = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Login failed: Invalid staff credentials or server unreachable'),
+          SnackBar(
+            content: Text(
+              auth.errorMessage ?? 'Login failed: Invalid staff credentials or server unreachable',
+            ),
             backgroundColor: AppColors.statusDeclined,
           ),
         );

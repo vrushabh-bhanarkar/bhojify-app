@@ -8,6 +8,7 @@ class FloorAreaCanvas extends StatelessWidget {
   final Function(RestaurantTableData)? onTableTap;
   final double canvasWidth;
   final double canvasHeight;
+  final bool darkMode;
 
   const FloorAreaCanvas({
     super.key,
@@ -16,6 +17,7 @@ class FloorAreaCanvas extends StatelessWidget {
     this.onTableTap,
     this.canvasWidth = 760,
     this.canvasHeight = 420,
+    this.darkMode = true,
   });
 
   @override
@@ -28,24 +30,35 @@ class FloorAreaCanvas extends StatelessWidget {
       if (t.y + t.height + 40 > maxY) maxY = t.y + t.height + 40;
     }
 
+    final canvasBg = darkMode ? const Color(0xFF0D101B) : const Color(0xFFF1F5F9);
+    final canvasBorder = darkMode ? const Color(0xFF262D3D) : const Color(0xFFCBD5E1);
+    final gridColor = darkMode ? const Color(0xFF171D2A) : const Color(0xFFE2E8F0);
+    final watermarkColor = darkMode
+        ? const Color(0xFF161B26).withValues(alpha: 0.7)
+        : const Color(0xFFCBD5E1).withValues(alpha: 0.5);
+    final hintBg = darkMode
+        ? const Color(0xFF131720).withValues(alpha: 0.85)
+        : Colors.white.withValues(alpha: 0.9);
+    final hintText = darkMode ? const Color(0xFF9CA3AF) : const Color(0xFF64748B);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Section Header: Area Title + High-contrast white badge pill with table count
+        // Section Header: Area Title + table count badge
         _buildSectionHeader(),
         const SizedBox(height: 10),
 
-        // Floor Plan Canvas Container (dark navy-black #0D101B, border #262D3D)
+        // Floor Plan Canvas Container
         Container(
           width: double.infinity,
-          height: 380,
+          height: 360,
           decoration: BoxDecoration(
-            color: const Color(0xFF0D101B), // Dark navy-black canvas
+            color: canvasBg,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFF262D3D), width: 1),
+            border: Border.all(color: canvasBorder, width: 1),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.4),
+                color: Colors.black.withValues(alpha: darkMode ? 0.4 : 0.06),
                 blurRadius: 10,
                 offset: const Offset(0, 4),
               ),
@@ -57,7 +70,7 @@ class FloorAreaCanvas extends StatelessWidget {
               // Subtle architectural grid background
               Positioned.fill(
                 child: CustomPaint(
-                  painter: _FloorGridPainter(),
+                  painter: _FloorGridPainter(gridColor: gridColor),
                 ),
               ),
 
@@ -83,7 +96,7 @@ class FloorAreaCanvas extends StatelessWidget {
                             fontSize: 32,
                             fontWeight: FontWeight.w900,
                             letterSpacing: 2,
-                            color: const Color(0xFF161B26).withValues(alpha: 0.7),
+                            color: watermarkColor,
                           ),
                         ),
                       ),
@@ -92,6 +105,7 @@ class FloorAreaCanvas extends StatelessWidget {
                       ...tables.map(
                         (t) => RestaurantTableNode(
                           table: t,
+                          darkMode: darkMode,
                           onTap: () => onTableTap?.call(t),
                         ),
                       ),
@@ -107,18 +121,18 @@ class FloorAreaCanvas extends StatelessWidget {
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF131720).withValues(alpha: 0.85),
+                    color: hintBg,
                     borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: const Color(0xFF262D3D), width: 1),
+                    border: Border.all(color: canvasBorder, width: 1),
                   ),
-                  child: const Row(
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.pinch_outlined, size: 12, color: Color(0xFF9CA3AF)),
-                      SizedBox(width: 4),
+                      Icon(Icons.pinch_outlined, size: 12, color: hintText),
+                      const SizedBox(width: 4),
                       Text(
                         'Pinch to zoom',
-                        style: TextStyle(fontSize: 10, color: Color(0xFF9CA3AF), fontWeight: FontWeight.w500),
+                        style: TextStyle(fontSize: 10, color: hintText, fontWeight: FontWeight.w500),
                       ),
                     ],
                   ),
@@ -132,14 +146,15 @@ class FloorAreaCanvas extends StatelessWidget {
   }
 
   Widget _buildSectionHeader() {
+    final countLabel = '${tables.length} ${tables.length == 1 ? 'Table' : 'Tables'}';
     return Row(
       children: [
         Text(
           areaName,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.w800,
-            color: Colors.white,
+            color: darkMode ? Colors.white : const Color(0xFF0F172A),
             letterSpacing: 0.3,
           ),
         ),
@@ -147,11 +162,11 @@ class FloorAreaCanvas extends StatelessWidget {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: darkMode ? Colors.white : const Color(0xFFE2E8F0),
             borderRadius: BorderRadius.circular(12),
           ),
           child: Text(
-            '${tables.length} Table',
+            countLabel,
             style: const TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w800,
@@ -165,10 +180,14 @@ class FloorAreaCanvas extends StatelessWidget {
 }
 
 class _FloorGridPainter extends CustomPainter {
+  final Color gridColor;
+
+  _FloorGridPainter({this.gridColor = const Color(0xFF171D2A)});
+
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = const Color(0xFF171D2A).withValues(alpha: 0.6)
+      ..color = gridColor.withValues(alpha: 0.6)
       ..strokeWidth = 1.0;
 
     const double step = 28.0;
@@ -181,5 +200,5 @@ class _FloorGridPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _FloorGridPainter oldDelegate) => oldDelegate.gridColor != gridColor;
 }

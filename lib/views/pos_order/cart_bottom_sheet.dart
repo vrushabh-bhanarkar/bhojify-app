@@ -69,8 +69,9 @@ class CartBottomSheet extends StatelessWidget {
       builder: (context, menuProvider, child) {
         final items = menuProvider.cartItems;
         final total = menuProvider.grandTotal;
-        final selectedTable = menuProvider.selectedTable;
-        final isKotAppend = selectedTable?.activeOrderId != null;
+        final isDineIn = menuProvider.orderType == 'dine_in';
+        final selectedTable = isDineIn ? menuProvider.selectedTable : null;
+        final isKotAppend = isDineIn && selectedTable?.activeOrderId != null;
         final mediaQuery = MediaQuery.of(context);
         final keyboardHeight = mediaQuery.viewInsets.bottom;
         final availableHeight = mediaQuery.size.height - keyboardHeight;
@@ -386,15 +387,41 @@ class CartBottomSheet extends StatelessWidget {
                                       Row(
                                         children: [
                                           Expanded(
-                                            child: Text(
-                                              cartItem.item.name,
-                                              style: TextStyle(
-                                                fontWeight: FontWeight.w600,
-                                                fontSize: 14,
-                                                color: context.textPrimaryColor,
-                                              ),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
+                                            child: Column(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  cartItem.item.name,
+                                                  style: TextStyle(
+                                                    fontWeight: FontWeight.w600,
+                                                    fontSize: 14,
+                                                    color: context.textPrimaryColor,
+                                                  ),
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                ),
+                                                if (cartItem.selectedVariationName != null ||
+                                                    cartItem.selectedModifierDetails.isNotEmpty) ...[
+                                                  const SizedBox(height: 2),
+                                                  Text(
+                                                    [
+                                                      if (cartItem.selectedVariationName != null)
+                                                        cartItem.selectedVariationName!,
+                                                      ...cartItem.selectedModifierDetails.map((m) {
+                                                        final p = (m['price'] as num?)?.toDouble() ?? 0.0;
+                                                        final n = m['name']?.toString() ?? '';
+                                                        return p > 0 ? '$n (+${currencyFormat.format(p)})' : n;
+                                                      }),
+                                                    ].join(' • '),
+                                                    style: TextStyle(
+                                                      fontSize: 11,
+                                                      color: context.textSecondaryColor,
+                                                    ),
+                                                    maxLines: 2,
+                                                    overflow: TextOverflow.ellipsis,
+                                                  ),
+                                                ],
+                                              ],
                                             ),
                                           ),
                                           const SizedBox(width: 8),
@@ -429,7 +456,11 @@ class CartBottomSheet extends StatelessWidget {
                                                 ),
                                               ),
                                               style: const TextStyle(fontSize: 12),
-                                              onChanged: (val) => menuProvider.updateItemNotes(cartItem.item.id, val),
+                                              onChanged: (val) => menuProvider.updateItemNotes(
+                                                cartItem.item.id,
+                                                val,
+                                                cartKey: cartItem.cartKey,
+                                              ),
                                             ),
                                           ),
                                           const SizedBox(width: 8),
@@ -444,7 +475,7 @@ class CartBottomSheet extends StatelessWidget {
                                                   padding: EdgeInsets.zero,
                                                   minimumSize: const Size(28, 28),
                                                 ),
-                                                onPressed: () => menuProvider.decrementQuantity(cartItem.item.id),
+                                                onPressed: () => menuProvider.decrementCartItem(cartItem.cartKey),
                                               ),
                                               Padding(
                                                 padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -465,7 +496,7 @@ class CartBottomSheet extends StatelessWidget {
                                                   padding: EdgeInsets.zero,
                                                   minimumSize: const Size(28, 28),
                                                 ),
-                                                onPressed: () => menuProvider.addToCart(cartItem.item),
+                                                onPressed: () => menuProvider.incrementCartItem(cartItem.cartKey),
                                               ),
                                             ],
                                           ),
@@ -499,8 +530,11 @@ class CartBottomSheet extends StatelessWidget {
                                 onChanged: (val) => menuProvider.setOrderNotes(val),
                               ),
 
-                              // Billing breakdown if taxes/charges available
-                              if (menuProvider.taxes != null || menuProvider.extraCharges != null) ...[
+                              // Billing breakdown from server calculation
+                              if (menuProvider.calculatedSubtotal != null ||
+                                  menuProvider.taxes != null ||
+                                  menuProvider.extraCharges != null ||
+                                  (menuProvider.discount ?? 0) > 0) ...[
                                 const SizedBox(height: 12),
                                 Container(
                                   padding: const EdgeInsets.all(10),
@@ -515,9 +549,35 @@ class CartBottomSheet extends StatelessWidget {
                                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                         children: [
                                           Text('Items Subtotal', style: TextStyle(fontSize: 12, color: context.textSecondaryColor)),
-                                          Text(currencyFormat.format(menuProvider.cartTotal), style: TextStyle(fontSize: 12, color: context.textPrimaryColor)),
+                                          Text(
+                                            currencyFormat.format(menuProvider.calculatedSubtotal ?? menuProvider.cartTotal),
+                                            style: TextStyle(fontSize: 12, color: context.textPrimaryColor),
+                                          ),
                                         ],
                                       ),
+                                      if ((menuProvider.discount ?? 0) > 0) ...[
+                                        const SizedBox(height: 4),
+                                        Row(
+                                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                menuProvider.appliedOffers.isNotEmpty
+                                                    ? 'Discount (${menuProvider.appliedOffers.join(', ')})'
+                                                    : 'Offer Discount',
+                                                style: const TextStyle(fontSize: 12, color: Color(0xFF059669)),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Text(
+                                              '-${currencyFormat.format(menuProvider.discount!)}',
+                                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF059669)),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
                                       if (menuProvider.taxes != null) ...[
                                         const SizedBox(height: 4),
                                         Row(
@@ -659,8 +719,9 @@ class CartBottomSheet extends StatelessWidget {
                               onPressed: menuProvider.isSubmitting || items.isEmpty
                                   ? null
                                   : () async {
-                                      DiningTableModel? currentTable = menuProvider.selectedTable;
-                                      if (menuProvider.orderType == 'dine_in' && currentTable == null) {
+                                      final isDineInOrder = menuProvider.orderType == 'dine_in';
+                                      DiningTableModel? currentTable = isDineInOrder ? menuProvider.selectedTable : null;
+                                      if (isDineInOrder && currentTable == null) {
                                         currentTable = await TablePickerSheet.show(context);
                                         if (currentTable == null) {
                                           return;
@@ -668,13 +729,13 @@ class CartBottomSheet extends StatelessWidget {
                                         menuProvider.setSelectedTable(currentTable);
                                       }
 
-                                      final isAppendingKot = currentTable?.activeOrderId != null;
+                                      final isAppendingKot = isDineInOrder && currentTable?.activeOrderId != null;
                                       final order = await menuProvider.submitOrder();
                                       if (order != null && context.mounted) {
                                         Navigator.pop(context);
                                         // Refresh tables to reflect occupied/running state immediately
                                         context.read<TablesProvider>().fetchTables();
-                                        final targetName = currentTable != null
+                                        final targetName = isDineInOrder && currentTable != null
                                             ? currentTable.tableCode
                                             : (menuProvider.orderType == 'pickup' ? 'Takeaway / Pickup' : 'Delivery');
                                         ScaffoldMessenger.of(context).showSnackBar(

@@ -12,6 +12,7 @@ class AuthProvider extends ChangeNotifier {
   bool _isLoading = false;
   String _baseUrl = '';
   bool _isDemoMode = false;
+  String? _errorMessage;
 
   AuthProvider({bool autoLoad = true}) {
     ApiClient.onUnauthorized = handleUnauthorized;
@@ -26,10 +27,14 @@ class AuthProvider extends ChangeNotifier {
   WaiterModel? get currentWaiter => _currentWaiter;
   List<WaiterModel> get availableWaiters => _availableWaiters;
   bool get isLoading => _isLoading;
+  String? get errorMessage => _errorMessage;
   bool get isAuthenticated {
-    if (_isDemoMode) return _currentWaiter != null;
+    if (_isDemoMode) {
+      return _currentWaiter != null && _currentWaiter!.isAuthorizedWaiter;
+    }
     final token = _storage.token;
     return _currentWaiter != null &&
+        _currentWaiter!.isAuthorizedWaiter &&
         token != null &&
         token.isNotEmpty &&
         token != 'offline-fallback-token' &&
@@ -47,7 +52,13 @@ class AuthProvider extends ChangeNotifier {
   void _init({bool autoLoad = true}) {
     _baseUrl = _storage.baseUrl;
     _isDemoMode = _storage.isDemoMode;
-    _currentWaiter = _storage.waiterUser;
+    final storedWaiter = _storage.waiterUser;
+    if (storedWaiter != null && !storedWaiter.isAuthorizedWaiter) {
+      _currentWaiter = null;
+      _storage.clearAuth();
+    } else {
+      _currentWaiter = storedWaiter;
+    }
     if (autoLoad && (_isDemoMode || isAuthenticated)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         loadAvailableWaiters();
@@ -58,12 +69,22 @@ class AuthProvider extends ChangeNotifier {
   /// POST /api/v1/waiter/login
   Future<bool> loginWithCredentials(String emailOrPhone, String password) async {
     _isLoading = true;
+    _errorMessage = null;
     notifyListeners();
 
     try {
       final success = await _api.login(emailOrPhone, password);
       if (success) {
-        _currentWaiter = _storage.waiterUser;
+        final loggedIn = _storage.waiterUser;
+        if (loggedIn != null && !loggedIn.isAuthorizedWaiter) {
+          _errorMessage = 'Access denied: Only authorized Waiter users can log in to the Waiter App.';
+          _currentWaiter = null;
+          await _api.logout();
+          return false;
+        }
+        _currentWaiter = loggedIn;
+      } else {
+        _errorMessage = _api.lastLoginError;
       }
       return success;
     } catch (e) {
@@ -79,7 +100,13 @@ class AuthProvider extends ChangeNotifier {
   Future<void> refreshProfile() async {
     try {
       await _api.getMe();
-      _currentWaiter = _storage.waiterUser;
+      final user = _storage.waiterUser;
+      if (user != null && !user.isAuthorizedWaiter) {
+        _errorMessage = 'Access denied: Only authorized Waiter users can log in to the Waiter App.';
+        await logout();
+        return;
+      }
+      _currentWaiter = user;
       notifyListeners();
     } catch (e) {
       debugPrint('refreshProfile error: $e');

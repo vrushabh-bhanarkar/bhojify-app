@@ -577,7 +577,7 @@ class _MenuCatalogScreenState extends State<MenuCatalogScreen> {
                       ElevatedButton.icon(
                         icon: const Icon(Icons.point_of_sale, size: 16),
                         label: Text(
-                          'Open POS Terminal (${currencyFormat.format(provider.cartTotal)})',
+                          'Open POS Terminal (${currencyFormat.format(provider.grandTotal)})',
                           style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
                         style: ElevatedButton.styleFrom(

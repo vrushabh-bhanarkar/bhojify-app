@@ -61,6 +61,14 @@ class OrdersProvider extends ChangeNotifier {
     return false;
   }
 
+  static void _sortOrdersDescending(List<OrderModel> list) {
+    list.sort((a, b) {
+      final dateCmp = b.createdAt.compareTo(a.createdAt);
+      if (dateCmp != 0) return dateCmp;
+      return b.id.compareTo(a.id);
+    });
+  }
+
   /// Scoped orders for the logged-in waiter (and pending unassigned orders needing acceptance)
   List<OrderModel> get orders {
     final myWaiterId = _storage.waiterUser?.id;
@@ -223,6 +231,7 @@ class OrdersProvider extends ChangeNotifier {
       }
 
       _allOrders = List<OrderModel>.from(list);
+      _sortOrdersDescending(_allOrders);
     } catch (e) {
       _consecutiveFailures++;
     } finally {
@@ -330,7 +339,8 @@ class OrdersProvider extends ChangeNotifier {
 
   @visibleForTesting
   void setOrdersForTesting(List<OrderModel> orders) {
-    _allOrders = orders;
+    _allOrders = List<OrderModel>.from(orders);
+    _sortOrdersDescending(_allOrders);
     notifyListeners();
   }
 

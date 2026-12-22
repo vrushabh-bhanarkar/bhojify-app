@@ -21,6 +21,8 @@ class StatusChip extends StatelessWidget {
     switch (status.toLowerCase().trim()) {
       case 'waiting_for_confirmation':
       case 'waiting confirmation':
+      case 'pending_confirmation':
+      case 'pending confirmation':
       case 'new_order':
       case 'new order':
         fg = isDark ? const Color(0xFFF59E0B) : const Color(0xFFD97706);

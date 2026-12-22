@@ -3,7 +3,10 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/services/storage_service.dart';
+import '../../core/utils/date_time_utils.dart';
 import '../../models/order_model.dart';
+import '../../providers/live_operations_provider.dart';
+import '../../providers/orders_provider.dart';
 import '../../providers/tables_provider.dart';
 import '../../widgets/status_chip.dart';
 import 'bill_screen.dart';
@@ -62,7 +65,7 @@ class OrderDetailsDialog extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                         ),
                         Text(
-                          'Table ${order.tableNumber} • ${order.guestCount} Guests',
+                          '${order.tableId > 0 ? 'Table ${order.tableNumber}' : order.tableNumber} • ${order.guestCount} Guests • ${formatIndianTime(order.createdAt)}',
                           style: TextStyle(fontSize: 13, color: context.textSecondaryColor),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -272,9 +275,19 @@ class OrderDetailsDialog extends StatelessWidget {
                       if (order.isReadyToServe) ...[
                         ElevatedButton.icon(
                           onPressed: () async {
+                            final tablesProv = context.read<TablesProvider>();
                             Navigator.pop(context);
-                            final ok = await context.read<TablesProvider>().markOrderServed(order.id);
+                            final ok = await tablesProv.markOrderServed(
+                              order.id,
+                              tableId: order.tableId > 0 ? order.tableId : null,
+                            );
                             if (context.mounted && ok) {
+                              try {
+                                context.read<LiveOperationsProvider>().fetchSummary(isSilent: true);
+                              } catch (_) {}
+                              try {
+                                context.read<OrdersProvider>().fetchOrders(isSilent: true);
+                              } catch (_) {}
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
                                   content: Text('✅ ${order.orderNumber} marked as served!'),
@@ -287,6 +300,49 @@ class OrderDetailsDialog extends StatelessWidget {
                           label: const Text('Mark Food as Served'),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: const Color(0xFF0D9488),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+                      if (order.isServed) ...[
+                        ElevatedButton.icon(
+                          onPressed: () async {
+                            final tablesProv = context.read<TablesProvider>();
+                            final targetTable = tablesProv.tables
+                                .cast<dynamic>()
+                                .firstWhere((t) => t?.id == order.tableId, orElse: () => null);
+                            Navigator.pop(context);
+                            bool ok = false;
+                            if (targetTable != null) {
+                              ok = await tablesProv.completeTableOrder(
+                                targetTable,
+                                specificOrderId: order.id,
+                              );
+                            } else {
+                              ok = await context.read<OrdersProvider>().updateOrderStatus(order.id, 'completed');
+                            }
+                            if (context.mounted && ok) {
+                              try {
+                                context.read<LiveOperationsProvider>().fetchSummary(isSilent: true);
+                              } catch (_) {}
+                              try {
+                                context.read<OrdersProvider>().fetchOrders(isSilent: true);
+                              } catch (_) {}
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text('✅ ${order.orderNumber} completed! Table is now Available.'),
+                                  backgroundColor: const Color(0xFF059669),
+                                ),
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.task_alt, size: 16),
+                          label: const Text('Complete Table Order'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF059669),
                             foregroundColor: Colors.white,
                             padding: const EdgeInsets.symmetric(vertical: 12),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),

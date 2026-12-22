@@ -456,9 +456,9 @@ class TableLayoutMockData {
     if (areaTables.isEmpty) return [];
 
     final result = <RestaurantTableData>[];
-    const double colWidth = 120.0;
-    const double rowHeight = 130.0;
-    const int cols = 5;
+    const double colWidth = 176.0;
+    const double rowHeight = 132.0;
+    const int cols = 4;
 
     for (int i = 0; i < areaTables.length; i++) {
       final t = areaTables[i];
@@ -479,42 +479,64 @@ class TableLayoutMockData {
       }
 
       TableLayoutShape shape = TableLayoutShape.rectangle;
-      final nameLower = t.tableCode.toLowerCase();
-      if (nameLower.startsWith('b') || areaName.toLowerCase().contains('bar')) {
+      final backendShape = t.layoutShape?.toLowerCase().trim();
+      if (backendShape == 'round' || backendShape == 'circle') {
         shape = TableLayoutShape.circle;
-      } else if (nameLower.startsWith('s') || areaName.toLowerCase().contains('sofa')) {
+      } else if (backendShape == 'sofa') {
         shape = TableLayoutShape.sofa;
-      } else if (t.capacity >= 8) {
+      } else if (backendShape == 'booth') {
+        shape = TableLayoutShape.booth;
+      } else if (backendShape == 'square' || backendShape == 'rectangle' || backendShape == 'rect') {
         shape = TableLayoutShape.rectangle;
-      }
-
-      double width = 86;
-      double height = 72;
-      if (shape == TableLayoutShape.circle) {
-        width = 76;
-        height = 76;
-      } else if (shape == TableLayoutShape.sofa) {
-        width = t.capacity >= 8 ? 144 : 124;
-        height = 78;
       } else {
-        if (t.capacity <= 2) {
-          width = 86;
-          height = 72;
-        } else if (t.capacity <= 4) {
-          width = 96;
-          height = 74;
-        } else if (t.capacity <= 6) {
-          width = 120;
-          height = 76;
-        } else {
-          width = 150;
-          height = 76;
+        final nameLower = t.tableCode.toLowerCase();
+        if (nameLower.startsWith('b') || areaName.toLowerCase().contains('bar')) {
+          shape = TableLayoutShape.circle;
+        } else if (nameLower.startsWith('s') || areaName.toLowerCase().contains('sofa')) {
+          shape = TableLayoutShape.sofa;
         }
       }
+
+      double width = t.layoutWidth != null && t.layoutWidth! > 0
+          ? t.layoutWidth!.clamp(56.0, 260.0)
+          : 86;
+      double height = t.layoutHeight != null && t.layoutHeight! > 0
+          ? t.layoutHeight!.clamp(56.0, 220.0)
+          : 72;
+      if (t.layoutWidth == null || t.layoutWidth! <= 0 || t.layoutHeight == null || t.layoutHeight! <= 0) {
+        if (shape == TableLayoutShape.circle) {
+          width = 76;
+          height = 76;
+        } else if (shape == TableLayoutShape.sofa) {
+          width = t.capacity >= 8 ? 144 : 124;
+          height = 78;
+        } else {
+          if (t.capacity <= 2) {
+            width = 86;
+            height = 72;
+          } else if (t.capacity <= 4) {
+            width = 96;
+            height = 74;
+          } else if (t.capacity <= 6) {
+            width = 120;
+            height = 76;
+          } else {
+            width = 150;
+            height = 76;
+          }
+        }
+      }
+
+      final double posX = t.posX ?? (24 + (col * colWidth));
+      final double posY = t.posY ?? (28 + (row * rowHeight));
 
       double? amount;
       if (t.activeOrder != null) {
         final raw = t.activeOrder!['total_amount'] ?? t.activeOrder!['total'] ?? t.activeOrder!['amount'];
+        if (raw != null) amount = double.tryParse(raw.toString());
+      } else if (t.runningOrders.isNotEmpty && t.runningOrders.first is Map) {
+        final ro = t.runningOrders.first as Map;
+        final raw = ro['total_amount'] ?? ro['total'] ?? ro['amount'];
         if (raw != null) amount = double.tryParse(raw.toString());
       }
 
@@ -525,8 +547,8 @@ class TableLayoutMockData {
           capacity: t.capacity,
           shape: shape,
           status: status,
-          x: 24 + (col * colWidth),
-          y: 28 + (row * rowHeight),
+          x: posX,
+          y: posY,
           width: width,
           height: height,
           hasNotification: t.isCalling || t.hasNewOrder,

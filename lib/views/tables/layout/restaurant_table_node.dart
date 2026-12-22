@@ -5,11 +5,13 @@ import 'table_layout_model.dart';
 class RestaurantTableNode extends StatelessWidget {
   final RestaurantTableData table;
   final VoidCallback? onTap;
+  final bool darkMode;
 
   const RestaurantTableNode({
     super.key,
     required this.table,
     this.onTap,
+    this.darkMode = true,
   });
 
   @override
@@ -35,7 +37,8 @@ class RestaurantTableNode extends StatelessWidget {
 
   /// Builds perimeter chairs distributed according to capacity and shape
   Widget _buildChairsLayer() {
-    const chairColor = Color(0xFF333C4D);
+    final chairColor = darkMode ? const Color(0xFF333C4D) : const Color(0xFF94A3B8);
+    final bolsterBorder = darkMode ? const Color(0xFF262D3D) : const Color(0xFF64748B);
     const chairThickness = 6.0;
     const chairLength = 20.0;
     final chairRadius = BorderRadius.circular(3);
@@ -96,7 +99,7 @@ class RestaurantTableNode extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: chairColor,
                     borderRadius: bolsterRadius,
-                    border: Border.all(color: const Color(0xFF262D3D), width: 1),
+                    border: Border.all(color: bolsterBorder, width: 1),
                   ),
                 ),
               ),
@@ -110,7 +113,7 @@ class RestaurantTableNode extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: chairColor,
                     borderRadius: bolsterRadius,
-                    border: Border.all(color: const Color(0xFF262D3D), width: 1),
+                    border: Border.all(color: bolsterBorder, width: 1),
                   ),
                 ),
               ),
@@ -230,6 +233,18 @@ class RestaurantTableNode extends StatelessWidget {
     final isCircle = table.shape == TableLayoutShape.circle;
     final borderRadius = isCircle ? null : BorderRadius.circular(10);
     final boxShape = isCircle ? BoxShape.circle : BoxShape.rectangle;
+    final surfaceFill = darkMode ? const Color(0xFF161B26) : Colors.white;
+    final titleColor = darkMode ? Colors.white : const Color(0xFF0F172A);
+    final capacityColor = darkMode ? const Color(0xFFD1D5DB) : const Color(0xFF475569);
+    final amountColor = darkMode ? const Color(0xFFE5E7EB) : const Color(0xFF334155);
+    final lightStatusTextColor = switch (status) {
+      TableLayoutStatus.vacant => const Color(0xFF475569),
+      TableLayoutStatus.busy => const Color(0xFF15803D),
+      TableLayoutStatus.newOrder => const Color(0xFF0369A1),
+      TableLayoutStatus.waiterCall => const Color(0xFFB45309),
+      TableLayoutStatus.billRequested => const Color(0xFFB91C1C),
+      TableLayoutStatus.reserved => const Color(0xFF6D28D9),
+    };
 
     return Material(
       color: Colors.transparent,
@@ -242,14 +257,22 @@ class RestaurantTableNode extends StatelessWidget {
           width: table.width,
           height: table.height,
           decoration: BoxDecoration(
-            color: const Color(0xFF161B26), // Deep dark slate table surface
+            color: surfaceFill,
             shape: boxShape,
             borderRadius: borderRadius,
             border: Border.all(
               color: status.borderColor,
               width: 1.6,
             ),
-            boxShadow: status.boxShadows,
+            boxShadow: darkMode
+                ? status.boxShadows
+                : [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.06),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
           ),
           // Strict Inner Safe Padding: guarantees text never collides with chairs
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
@@ -261,15 +284,15 @@ class RestaurantTableNode extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  // Line 1: Table ID (e.g., T01, B2) — Bold white (13sp)
+                  // Line 1: Table ID (e.g., T01, B2)
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
                       table.tableCode,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
-                        color: Colors.white,
+                        color: titleColor,
                         letterSpacing: 0.2,
                       ),
                       maxLines: 1,
@@ -277,22 +300,22 @@ class RestaurantTableNode extends StatelessWidget {
                   ),
                   const SizedBox(height: 1),
 
-                  // Line 2: Capacity (e.g., (2P)) — Semi-bold light gray (11sp)
+                  // Line 2: Capacity (e.g., (2P))
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
                       '(${table.capacity}P)',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 10.5,
                         fontWeight: FontWeight.w600,
-                        color: Color(0xFFD1D5DB),
+                        color: capacityColor,
                       ),
                       maxLines: 1,
                     ),
                   ),
                   const SizedBox(height: 1.5),
 
-                  // Line 3: Status label (VACANT, BUSY, NEW ORDER) — Bold uppercase (9.5sp)
+                  // Line 3: Status label (VACANT, BUSY, NEW ORDER)
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
@@ -300,25 +323,25 @@ class RestaurantTableNode extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 9.0,
                         fontWeight: FontWeight.w800,
-                        color: status.statusTextColor,
+                        color: darkMode ? status.statusTextColor : lightStatusTextColor,
                         letterSpacing: 0.4,
                       ),
                       maxLines: 1,
                     ),
                   ),
 
-                  // Line 4 (when active/ordered): Amount (e.g., 945.20) — Medium white/gray (10.5sp, tabularFigures)
+                  // Line 4 (when active/ordered): Amount
                   if (table.amount != null && table.amount! > 0) ...[
                     const SizedBox(height: 1.5),
                     FittedBox(
                       fit: BoxFit.scaleDown,
                       child: Text(
                         NumberFormat.currency(symbol: '', decimalDigits: 2).format(table.amount),
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 10.0,
                           fontWeight: FontWeight.w600,
-                          color: Color(0xFFE5E7EB),
-                          fontFeatures: [FontFeature.tabularFigures()],
+                          color: amountColor,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                         maxLines: 1,
                       ),

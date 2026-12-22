@@ -1,3 +1,5 @@
+import '../core/utils/date_time_utils.dart';
+
 class ReadyToServeItem {
   final int kotId;
   final int orderId;
@@ -137,10 +139,7 @@ class NotificationSummaryModel {
         ? json['requests'] as List
         : (json['waiter_requests'] is List ? json['waiter_requests'] as List : []);
 
-    DateTime sTime = DateTime.now();
-    if (json['server_time'] != null) {
-      sTime = DateTime.tryParse(json['server_time'].toString()) ?? DateTime.now();
-    }
+    final DateTime sTime = parseServerDateTime(json['server_time']);
 
     return NotificationSummaryModel(
       callWaiterCount: cw,

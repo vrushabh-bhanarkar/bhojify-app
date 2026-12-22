@@ -84,8 +84,24 @@ class MenuItemModel {
   });
 
   bool get isVeg => type.toLowerCase() == 'veg';
-  bool get isNonVeg => type.toLowerCase() == 'non_veg';
+  bool get isNonVeg {
+    final t = type.toLowerCase();
+    return t == 'non_veg' || t == 'non-veg';
+  }
   bool get isEgg => type.toLowerCase() == 'egg';
+
+  bool get hasCustomizations {
+    if (variations.isNotEmpty) return true;
+    for (final g in modifierGroups) {
+      if (g is Map) {
+        final opts = g['options'] ?? g['modifiers'];
+        if (opts is List && opts.isNotEmpty) return true;
+      } else {
+        return true;
+      }
+    }
+    return false;
+  }
 
   factory MenuItemModel.fromJson(Map<String, dynamic> json) {
     List<dynamic> vars = [];
@@ -219,17 +235,35 @@ class CartItemModel {
   int quantity;
   String notes;
   int? selectedVariationId;
+  String? selectedVariationName;
+  double? selectedVariationPrice;
   List<dynamic> selectedModifiers;
+  List<Map<String, dynamic>> selectedModifierDetails;
 
   CartItemModel({
     required this.item,
     this.quantity = 1,
     this.notes = '',
     this.selectedVariationId,
+    this.selectedVariationName,
+    this.selectedVariationPrice,
     this.selectedModifiers = const [],
+    this.selectedModifierDetails = const [],
   });
 
-  double get subtotal => item.price * quantity;
+  String get cartKey {
+    final sortedMods = selectedModifiers.map((e) => e.toString()).toList()..sort();
+    return '${item.id}:${selectedVariationId ?? 0}:${sortedMods.join(',')}';
+  }
+
+  double get modifiersPrice => selectedModifierDetails.fold<double>(
+        0.0,
+        (sum, m) => sum + ((m['price'] as num?)?.toDouble() ?? double.tryParse(m['price']?.toString() ?? '') ?? 0.0),
+      );
+
+  double get unitPrice => (selectedVariationPrice ?? item.price) + modifiersPrice;
+
+  double get subtotal => unitPrice * quantity;
 
   Map<String, dynamic> toOrderItemJson() {
     return {
@@ -237,7 +271,7 @@ class CartItemModel {
       'item_id': item.id,
       'id': item.id,
       'name': item.name,
-      'price': item.price,
+      'price': unitPrice,
       'amount': subtotal,
       'quantity': quantity,
       'note': notes,

@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/services/storage_service.dart';
+import '../../models/menu_item_model.dart';
 import '../../providers/pos_menu_provider.dart';
 import 'cart_bottom_sheet.dart';
 import 'table_picker_sheet.dart';
@@ -119,6 +120,272 @@ class PosMenuScreen extends StatelessWidget {
     }
   }
 
+  void _handleAddItem(BuildContext context, PosMenuProvider menuProvider, MenuItemModel item) {
+    if (!item.hasCustomizations) {
+      menuProvider.addToCart(item);
+      return;
+    }
+    _showCustomizationSheet(context, menuProvider, item);
+  }
+
+  void _showOffersSheet(BuildContext context, PosMenuProvider menuProvider) {
+    final isDark = context.isDarkMode;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => SafeArea(
+        child: Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: context.surfaceColor,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.local_offer, color: Colors.orange, size: 20),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Restaurant Offers',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: context.textPrimaryColor),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              ...menuProvider.offers.map((o) => Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: context.cardColor,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: o.isLive ? Colors.orange.withAlpha(120) : context.cardBorderColor),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                o.name,
+                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: context.textPrimaryColor),
+                              ),
+                              if (o.what != null && o.what!.isNotEmpty)
+                                Text(o.what!, style: const TextStyle(fontSize: 12, color: Color(0xFF059669), fontWeight: FontWeight.w600)),
+                              if (o.when != null && o.when!.isNotEmpty)
+                                Text(o.when!, style: TextStyle(fontSize: 11, color: context.textSecondaryColor)),
+                            ],
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: o.isLive
+                                ? const Color(0xFF059669).withAlpha(isDark ? 40 : 20)
+                                : context.textMutedColor.withAlpha(30),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            o.isLive ? 'LIVE' : (o.state?.toUpperCase() ?? 'INFO'),
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: o.isLive ? const Color(0xFF059669) : context.textSecondaryColor,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showCustomizationSheet(BuildContext context, PosMenuProvider menuProvider, MenuItemModel item) {
+    final currencySymbol = StorageService.instance.currencySymbol;
+    final currencyFormat = NumberFormat.currency(symbol: currencySymbol, decimalDigits: 2);
+    final isDark = context.isDarkMode;
+
+    int? selectedVarId;
+    String? selectedVarName;
+    double? selectedVarPrice;
+    if (item.variations.isNotEmpty && item.variations.first is Map) {
+      final firstVar = item.variations.first as Map;
+      selectedVarId = firstVar['id'] is int ? firstVar['id'] as int : int.tryParse(firstVar['id']?.toString() ?? '');
+      selectedVarName = (firstVar['variation'] ?? firstVar['name'] ?? '').toString();
+      selectedVarPrice = (firstVar['price'] as num?)?.toDouble() ?? double.tryParse(firstVar['price']?.toString() ?? '');
+    }
+
+    final selectedModIds = <int>{};
+    final selectedModMap = <int, Map<String, dynamic>>{};
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final basePrice = selectedVarPrice ?? item.price;
+          final modsTotal = selectedModMap.values.fold<double>(
+            0.0,
+            (sum, m) => sum + ((m['price'] as num?)?.toDouble() ?? 0.0),
+          );
+          final totalUnitPrice = basePrice + modsTotal;
+
+          return SafeArea(
+            child: Container(
+              constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.85),
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: context.surfaceColor,
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    item.name,
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: context.textPrimaryColor),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Customize options',
+                    style: TextStyle(fontSize: 12, color: context.textSecondaryColor),
+                  ),
+                  const SizedBox(height: 12),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (item.variations.isNotEmpty) ...[
+                            Text('Variation', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: context.textPrimaryColor)),
+                            const SizedBox(height: 6),
+                            ...item.variations.whereType<Map>().map((v) {
+                              final vId = v['id'] is int ? v['id'] as int : int.tryParse(v['id']?.toString() ?? '') ?? 0;
+                              final vName = (v['variation'] ?? v['name'] ?? 'Option').toString();
+                              final vPrice = (v['price'] as num?)?.toDouble() ?? double.tryParse(v['price']?.toString() ?? '') ?? item.price;
+                              final isSel = selectedVarId == vId;
+                              return InkWell(
+                                onTap: () => setModalState(() {
+                                  selectedVarId = vId;
+                                  selectedVarName = vName;
+                                  selectedVarPrice = vPrice;
+                                }),
+                                borderRadius: BorderRadius.circular(10),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        isSel ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+                                        size: 20,
+                                        color: isSel ? (isDark ? AppColors.brandBase : AppColors.brandPrimary) : context.textSecondaryColor,
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(child: Text(vName, style: TextStyle(fontSize: 14, color: context.textPrimaryColor))),
+                                      Text(currencyFormat.format(vPrice), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: context.textPrimaryColor)),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            }),
+                            const SizedBox(height: 12),
+                          ],
+                          ...item.modifierGroups.whereType<Map>().map((g) {
+                            final gName = (g['name'] ?? 'Add-ons').toString().trim();
+                            final opts = (g['options'] ?? g['modifiers']) is List ? (g['options'] ?? g['modifiers']) as List : [];
+                            if (opts.isEmpty) return const SizedBox.shrink();
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(gName, style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: context.textPrimaryColor)),
+                                const SizedBox(height: 6),
+                                ...opts.whereType<Map>().map((o) {
+                                  final oId = o['id'] is int ? o['id'] as int : int.tryParse(o['id']?.toString() ?? '') ?? 0;
+                                  final oName = (o['name'] ?? 'Option').toString().trim();
+                                  final oPrice = (o['price'] as num?)?.toDouble() ?? double.tryParse(o['price']?.toString() ?? '') ?? 0.0;
+                                  final isAvail = o['is_available'] == null || o['is_available'] == true || o['is_available'] == 1;
+                                  final checked = selectedModIds.contains(oId);
+                                  return CheckboxListTile(
+                                    value: checked,
+                                    enabled: isAvail,
+                                    dense: true,
+                                    contentPadding: EdgeInsets.zero,
+                                    controlAffinity: ListTileControlAffinity.leading,
+                                    title: Text(
+                                      isAvail ? oName : '$oName (Sold out)',
+                                      style: TextStyle(fontSize: 13, color: isAvail ? context.textPrimaryColor : context.textMutedColor),
+                                    ),
+                                    secondary: Text(
+                                      oPrice > 0 ? '+${currencyFormat.format(oPrice)}' : 'Free',
+                                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: context.textSecondaryColor),
+                                    ),
+                                    onChanged: isAvail
+                                        ? (val) => setModalState(() {
+                                              if (val == true) {
+                                                selectedModIds.add(oId);
+                                                selectedModMap[oId] = {'id': oId, 'name': oName, 'price': oPrice};
+                                              } else {
+                                                selectedModIds.remove(oId);
+                                                selectedModMap.remove(oId);
+                                              }
+                                            })
+                                        : null,
+                                  );
+                                }),
+                                const SizedBox(height: 8),
+                              ],
+                            );
+                          }),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 46,
+                    child: ElevatedButton.icon(
+                      icon: const Icon(Icons.add_shopping_cart, size: 18),
+                      label: Text(
+                        'Add to Cart (${currencyFormat.format(totalUnitPrice)})',
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: isDark ? AppColors.brandBase : AppColors.brandPrimary,
+                        foregroundColor: isDark ? const Color(0xFF1E1B4B) : Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      onPressed: () {
+                        menuProvider.addToCart(
+                          item,
+                          variationId: selectedVarId,
+                          variationName: selectedVarName,
+                          variationPrice: selectedVarPrice,
+                          modifierIds: selectedModIds.toList(),
+                          modifierDetails: selectedModMap.values.toList(),
+                        );
+                        Navigator.pop(ctx);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final currencySymbol = StorageService.instance.currencySymbol;
@@ -131,7 +398,8 @@ class PosMenuScreen extends StatelessWidget {
         final items = menuProvider.filteredItems;
         final selectedTable = menuProvider.selectedTable;
         final cartCount = menuProvider.cartCount;
-        final cartTotal = menuProvider.cartTotal;
+        final displayTotal = menuProvider.grandTotal;
+        final discountAmount = menuProvider.discount ?? 0.0;
 
         return Scaffold(
           backgroundColor: context.scaffoldBg,
@@ -335,26 +603,36 @@ class PosMenuScreen extends StatelessWidget {
                     ),
                     if (menuProvider.offers.isNotEmpty) ...[
                       const SizedBox(height: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: Colors.orange.withAlpha(30),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: Colors.orange.withAlpha(100)),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.local_offer, color: Colors.orange, size: 16),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                menuProvider.offers.map((o) => o.name).join(', '),
-                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.orange),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                      InkWell(
+                        onTap: () => _showOffersSheet(context, menuProvider),
+                        borderRadius: BorderRadius.circular(10),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: Colors.orange.withAlpha(30),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: Colors.orange.withAlpha(100)),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.local_offer, color: Colors.orange, size: 16),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  (menuProvider.offers.any((o) => o.isLive)
+                                          ? menuProvider.offers.where((o) => o.isLive)
+                                          : menuProvider.offers)
+                                      .map((o) => o.what != null && o.what!.isNotEmpty ? '${o.name} (${o.what})' : o.name)
+                                      .join(', '),
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.orange),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 4),
+                              const Icon(Icons.chevron_right, color: Colors.orange, size: 16),
+                            ],
+                          ),
                         ),
                       ),
                     ],
@@ -421,10 +699,8 @@ class PosMenuScreen extends StatelessWidget {
                         itemCount: items.length,
                         itemBuilder: (context, index) {
                           final item = items[index];
-                          final isInCart = menuProvider.cartItems.any((c) => c.item.id == item.id);
-                          final cartItem = isInCart
-                              ? menuProvider.cartItems.firstWhere((c) => c.item.id == item.id)
-                              : null;
+                          final itemQty = menuProvider.itemQuantityInCart(item.id);
+                          final isInCart = itemQty > 0;
 
                           return Card(
                             margin: const EdgeInsets.only(bottom: 12),
@@ -500,13 +776,36 @@ class PosMenuScreen extends StatelessWidget {
                                           overflow: TextOverflow.ellipsis,
                                         ),
                                         const SizedBox(height: 8),
-                                        Text(
-                                          currencyFormat.format(item.price),
-                                          style: TextStyle(
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w800,
-                                            color: isDark ? AppColors.brandBase : AppColors.brandPrimary,
-                                          ),
+                                        Wrap(
+                                          spacing: 8,
+                                          runSpacing: 4,
+                                          crossAxisAlignment: WrapCrossAlignment.center,
+                                          children: [
+                                            Text(
+                                              currencyFormat.format(item.price),
+                                              style: TextStyle(
+                                                fontSize: 16,
+                                                fontWeight: FontWeight.w800,
+                                                color: isDark ? AppColors.brandBase : AppColors.brandPrimary,
+                                              ),
+                                            ),
+                                            if (item.hasCustomizations)
+                                              Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                decoration: BoxDecoration(
+                                                  color: (isDark ? AppColors.brandBase : AppColors.brandPrimary).withAlpha(20),
+                                                  borderRadius: BorderRadius.circular(6),
+                                                ),
+                                                child: Text(
+                                                  'Options',
+                                                  style: TextStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: isDark ? AppColors.brandBase : AppColors.brandPrimary,
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
                                         ),
                                       ],
                                     ),
@@ -533,7 +832,7 @@ class PosMenuScreen extends StatelessWidget {
                                           Padding(
                                             padding: const EdgeInsets.symmetric(horizontal: 4),
                                             child: Text(
-                                              '${cartItem?.quantity ?? 0}',
+                                              '$itemQty',
                                               style: TextStyle(
                                                 fontWeight: FontWeight.bold,
                                                 fontSize: 14,
@@ -547,7 +846,7 @@ class PosMenuScreen extends StatelessWidget {
                                             padding: EdgeInsets.zero,
                                             constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
                                             color: isDark ? AppColors.brandBase : AppColors.brandPrimary,
-                                            onPressed: () => menuProvider.addToCart(item),
+                                            onPressed: () => _handleAddItem(context, menuProvider, item),
                                           ),
                                         ],
                                       ),
@@ -571,7 +870,7 @@ class PosMenuScreen extends StatelessWidget {
                                     ),
                                   ] else ...[
                                     ElevatedButton.icon(
-                                      onPressed: () => menuProvider.addToCart(item),
+                                      onPressed: () => _handleAddItem(context, menuProvider, item),
                                       icon: const Icon(Icons.add, size: 16),
                                       label: const Text('Add'),
                                       style: ElevatedButton.styleFrom(
@@ -632,17 +931,29 @@ class PosMenuScreen extends StatelessWidget {
                         const SizedBox(width: 8),
                         Expanded(
                           child: InkWell(
-                            onTap: selectedTable == null ? () => _showTableSelector(context, menuProvider) : null,
+                            onTap: (menuProvider.orderType == 'dine_in' && selectedTable == null)
+                                ? () => _showTableSelector(context, menuProvider)
+                                : null,
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Text(
-                                  selectedTable != null ? 'Table ${selectedTable.tableCode}' : '⚠️ Choose table',
+                                  menuProvider.orderType == 'pickup'
+                                      ? 'Pickup Order'
+                                      : (menuProvider.orderType == 'delivery'
+                                          ? 'Delivery Order'
+                                          : (selectedTable != null
+                                              ? 'Table ${selectedTable.tableCode}'
+                                              : '⚠️ Choose table')),
                                   style: TextStyle(
                                     fontSize: 11,
-                                    fontWeight: selectedTable != null ? FontWeight.normal : FontWeight.bold,
-                                    color: selectedTable != null ? context.textSecondaryColor : AppColors.statusDeclined,
+                                    fontWeight: (menuProvider.orderType == 'dine_in' && selectedTable == null)
+                                        ? FontWeight.bold
+                                        : FontWeight.normal,
+                                    color: (menuProvider.orderType == 'dine_in' && selectedTable == null)
+                                        ? AppColors.statusDeclined
+                                        : context.textSecondaryColor,
                                   ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -650,13 +961,29 @@ class PosMenuScreen extends StatelessWidget {
                                 FittedBox(
                                   fit: BoxFit.scaleDown,
                                   alignment: Alignment.centerLeft,
-                                  child: Text(
-                                    currencyFormat.format(cartTotal),
-                                    style: TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.bold,
-                                      color: context.textPrimaryColor,
-                                    ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        currencyFormat.format(displayTotal),
+                                        style: TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.bold,
+                                          color: context.textPrimaryColor,
+                                        ),
+                                      ),
+                                      if (discountAmount > 0) ...[
+                                        const SizedBox(width: 6),
+                                        Text(
+                                          '(-${currencyFormat.format(discountAmount)})',
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: Color(0xFF059669),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
                                   ),
                                 ),
                               ],

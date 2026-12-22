@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/services/storage_service.dart';
+import '../../core/utils/date_time_utils.dart';
 import '../../models/bill_model.dart';
 import '../../providers/tables_provider.dart';
 import '../../providers/waiter_requests_provider.dart';
@@ -340,8 +340,7 @@ class _BillScreenState extends State<BillScreen> {
 
   void _showThermalReceiptPreview(BillModel bill) {
     final currency = StorageService.instance.currencySymbol;
-    final now = DateTime.now();
-    final dateFormat = DateFormat('dd MMM yyyy, hh:mm a');
+    final formattedNow = formatIndianTime(DateTime.now(), pattern: 'dd MMM yyyy, hh:mm a');
 
     showModalBottomSheet(
       context: context,
@@ -418,7 +417,7 @@ class _BillScreenState extends State<BillScreen> {
                           children: [
                             Expanded(
                               child: Text(
-                                'Date: ${dateFormat.format(now)}',
+                                'Date: $formattedNow',
                                 style: const TextStyle(fontFamily: 'monospace', fontSize: 10, color: Colors.black87),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -567,7 +566,7 @@ class _BillScreenState extends State<BillScreen> {
     final receiptText = StringBuffer();
     receiptText.writeln('🧾 *Bhojify Restaurant - Table ${bill.tableNumber}*');
     receiptText.writeln('Order #${bill.orderNumber}');
-    receiptText.writeln('Date: ${DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.now())}');
+    receiptText.writeln('Date: ${formatIndianTime(DateTime.now(), pattern: 'dd MMM yyyy, hh:mm a')}');
     receiptText.writeln('--------------------------------');
     for (final it in bill.items) {
       final varText = it.variation != null && it.variation!.isNotEmpty ? ' (${it.variation})' : '';
@@ -1386,8 +1385,6 @@ class _BillScreenState extends State<BillScreen> {
   }
 
   Widget _buildPaymentHistoryCard(BillModel bill, String currency) {
-    final timeFormat = DateFormat('hh:mm a');
-
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -1453,7 +1450,7 @@ class _BillScreenState extends State<BillScreen> {
                               ),
                             ),
                             Text(
-                              timeFormat.format(p.timestamp),
+                              formatIndianTime(p.timestamp, pattern: 'hh:mm a'),
                               style: TextStyle(fontSize: 10, color: context.textSecondaryColor),
                             ),
                           ],
