@@ -1151,7 +1151,36 @@ class _ConfirmKotSheetState extends State<ConfirmKotSheet> {
                     )
                   else if (resolvedTable != null &&
                       resolvedTable.canCompleteTable &&
-                      data.pendingRounds.isEmpty)
+                      data.pendingRounds.isEmpty) ...[
+                    OutlinedButton.icon(
+                      onPressed: _isProcessing
+                          ? null
+                          : () async {
+                              setState(() => _isProcessing = true);
+                              final tablesProv = context.read<TablesProvider>();
+                              final ok = await tablesProv.markTablePaymentCompleted(resolvedTable);
+                              if (!context.mounted) return;
+                              setState(() => _isProcessing = false);
+                              if (ok) {
+                                _syncRelatedProviders();
+                                Navigator.pop(context);
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text('✅ Payment marked as completed for Table ${resolvedTable.tableCode}!'),
+                                    backgroundColor: const Color(0xFF059669),
+                                  ),
+                                );
+                              }
+                            },
+                      icon: const Icon(Icons.verified_outlined, size: 15),
+                      label: const Text('Mark Paid', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF059669),
+                        side: const BorderSide(color: Color(0xFF059669)),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
                     ElevatedButton.icon(
                       onPressed: _isProcessing
                           ? null
@@ -1181,6 +1210,7 @@ class _ConfirmKotSheetState extends State<ConfirmKotSheet> {
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                       ),
                     ),
+                  ],
                 ],
               ),
             ],

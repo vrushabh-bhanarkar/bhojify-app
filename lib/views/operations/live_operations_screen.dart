@@ -88,6 +88,7 @@ class _LiveOperationsScreenState extends State<LiveOperationsScreen> {
   Timer? _liveTicker;
   List<PendingConfirmationModel> _pendingConfirmations = [];
   final Map<String, bool> _expandedItemCards = {};
+  final Set<String> _servingActionKeys = {};
 
   @override
   void initState() {
@@ -1347,36 +1348,75 @@ class _LiveOperationsScreenState extends State<LiveOperationsScreen> {
 
     switch (item.type) {
       case ActionQueueType.foodReady:
+        final isServing = _servingActionKeys.contains(item.id) ||
+            (item.kotId != null && item.kotId! > 0 && liveOps.isServingKot(item.kotId!));
         return SizedBox(
           width: double.infinity,
           height: 44,
           child: ElevatedButton.icon(
-            onPressed: () async {
-              final kotId = item.kotId ?? 0;
-              final orderId = item.orderId ?? item.tableId ?? 0;
-              bool ok = false;
-              if (kotId > 0 && orderId > 0) {
-                ok = await liveOps.markServed(kotId: kotId, orderId: orderId);
-              } else if (orderId > 0) {
-                ok = await context.read<TablesProvider>().markOrderServed(orderId);
-              }
-              if (context.mounted && ok) {
-                context.read<TablesProvider>().fetchTables();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('✅ Table ${item.tableCode} food marked as served!'),
-                    backgroundColor: const Color(0xFF059669),
-                    duration: const Duration(seconds: 2),
-                  ),
-                );
-              }
-            },
-            icon: const Icon(Icons.check_circle_outline, size: 18),
-            label: const FittedBox(
+            onPressed: isServing
+                ? null
+                : () async {
+                    final kotId = item.kotId ?? 0;
+                    final orderId = item.orderId ?? item.tableId ?? 0;
+                    setState(() => _servingActionKeys.add(item.id));
+                    final ordersProv = context.read<OrdersProvider>();
+                    final tablesProv = context.read<TablesProvider>();
+                    if (orderId > 0) {
+                      ordersProv.optimisticUpdateOrderStatus(orderId, orderStatus: 'served');
+                    }
+                    bool ok = false;
+                    try {
+                      if (kotId > 0 && orderId > 0) {
+                        ok = await liveOps.markServed(kotId: kotId, orderId: orderId);
+                      } else if (orderId > 0) {
+                        ok = await tablesProv.markOrderServed(orderId, tableId: item.tableId);
+                        if (ok) {
+                          liveOps.optimisticMarkServed(orderId: orderId, tableId: item.tableId);
+                        }
+                      }
+                      if (context.mounted) {
+                        if (ok) {
+                          tablesProv.loadTables(isSilent: true);
+                          ordersProv.fetchOrders(isSilent: true);
+                          ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('✅ Table ${item.tableCode} food marked as served!'),
+                              backgroundColor: const Color(0xFF059669),
+                              duration: const Duration(seconds: 2),
+                            ),
+                          );
+                        } else {
+                          ordersProv.fetchOrders(isSilent: true);
+                          ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Failed to mark food as served. Please try again.'),
+                              backgroundColor: Color(0xFFDC2626),
+                              duration: Duration(seconds: 2),
+                            ),
+                          );
+                        }
+                      }
+                    } finally {
+                      if (mounted) {
+                        setState(() => _servingActionKeys.remove(item.id));
+                      }
+                    }
+                  },
+            icon: isServing
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                  )
+                : const Icon(Icons.check_circle_outline, size: 18),
+            label: FittedBox(
               fit: BoxFit.scaleDown,
               child: Text(
-                'Mark Served to Table',
-                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold),
+                isServing ? 'Marking Served...' : 'Mark Served to Table',
+                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold),
               ),
             ),
             style: ElevatedButton.styleFrom(
@@ -1861,12 +1901,20 @@ class _LiveOperationsScreenState extends State<LiveOperationsScreen> {
             if (!notif.isCompleted && notif.type == LiveOpType.foodReady && notif.kotId != null && notif.orderId != null) ...[
               const SizedBox(width: 8),
               ElevatedButton(
-                onPressed: () async {
-                  await liveOps.markServed(kotId: notif.kotId!, orderId: notif.orderId!);
-                  if (context.mounted) {
-                    context.read<TablesProvider>().fetchTables();
-                  }
-                },
+                onPressed: liveOps.isServingKot(notif.kotId!)
+                    ? null
+                    : () async {
+                        final ordersProv = context.read<OrdersProvider>();
+                        final tablesProv = context.read<TablesProvider>();
+                        ordersProv.optimisticUpdateOrderStatus(notif.orderId!, orderStatus: 'served');
+                        final ok = await liveOps.markServed(kotId: notif.kotId!, orderId: notif.orderId!);
+                        if (context.mounted) {
+                          if (ok) {
+                            tablesProv.loadTables(isSilent: true);
+                          }
+                          ordersProv.fetchOrders(isSilent: true);
+                        }
+                      },
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF0D9488),
                   foregroundColor: Colors.white,
@@ -1875,7 +1923,10 @@ class _LiveOperationsScreenState extends State<LiveOperationsScreen> {
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
                 ),
-                child: const Text('Serve', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                child: Text(
+                  liveOps.isServingKot(notif.kotId!) ? '...' : 'Serve',
+                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                ),
               ),
             ],
           ],

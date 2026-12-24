@@ -164,11 +164,18 @@ class TablesFloorScreen extends StatelessWidget {
     if (!context.mounted) return;
 
     if (ok) {
+      final targetOrderId = specificOrderId ?? table.activeOrderId;
       try {
-        context.read<LiveOperationsProvider>().fetchSummary(isSilent: true);
+        context.read<LiveOperationsProvider>()
+          ..optimisticMarkServed(orderId: targetOrderId, tableId: table.id)
+          ..fetchSummary(isSilent: true);
       } catch (_) {}
       try {
-        context.read<OrdersProvider>().fetchOrders(isSilent: true);
+        final ordersProv = context.read<OrdersProvider>();
+        if (targetOrderId != null) {
+          ordersProv.optimisticUpdateOrderStatus(targetOrderId, orderStatus: 'served');
+        }
+        ordersProv.fetchOrders(isSilent: true);
       } catch (_) {}
       onSuccess?.call();
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
@@ -233,6 +240,57 @@ class TablesFloorScreen extends StatelessWidget {
     }
   }
 
+  Future<void> _handleMarkTablePaymentCompleted(
+    BuildContext context,
+    DiningTableModel table, {
+    int? specificOrderId,
+    String? successSubject,
+    VoidCallback? onSuccess,
+  }) async {
+    final tablesProv = context.read<TablesProvider>();
+    final ok = await tablesProv.markTablePaymentCompleted(
+      table,
+      specificOrderId: specificOrderId,
+    );
+    if (!context.mounted) return;
+
+    if (ok) {
+      final targetOrderId = specificOrderId ?? table.activeOrderId;
+      try {
+        context.read<LiveOperationsProvider>().fetchSummary(isSilent: true);
+      } catch (_) {}
+      try {
+        final ordersProv = context.read<OrdersProvider>();
+        if (targetOrderId != null) {
+          ordersProv.optimisticUpdateOrderStatus(
+            targetOrderId,
+            orderStatus: 'completed',
+            paymentStatus: 'paid',
+          );
+        }
+        ordersProv.fetchOrders(isSilent: true);
+      } catch (_) {}
+      onSuccess?.call();
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('✅ Payment marked as completed for ${successSubject ?? 'Table ${table.tableCode}'}!'),
+          backgroundColor: const Color(0xFF059669),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(tablesProv.lastErrorMessage ?? 'Failed to mark payment as completed. Please try again.'),
+          backgroundColor: const Color(0xFFDC2626),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
   void _showTableOrdersSheet(BuildContext context, DiningTableModel table) {
     showModalBottomSheet(
       context: context,
@@ -259,6 +317,14 @@ class TablesFloorScreen extends StatelessWidget {
             ),
         onCompleteTable: (t, {int? specificOrderId, String? successSubject, VoidCallback? onSuccess}) =>
             _handleCompleteTable(
+              context,
+              t,
+              specificOrderId: specificOrderId,
+              successSubject: successSubject,
+              onSuccess: onSuccess,
+            ),
+        onMarkPaymentCompleted: (t, {int? specificOrderId, String? successSubject, VoidCallback? onSuccess}) =>
+            _handleMarkTablePaymentCompleted(
               context,
               t,
               specificOrderId: specificOrderId,
@@ -1062,7 +1128,7 @@ class TablesFloorScreen extends StatelessWidget {
                             context: context,
                             icon: Icons.task_alt,
                             title: 'Order Served',
-                            subtitle: 'Tap Complete when guests finish to free table',
+                            subtitle: 'Mark payment completed or tap Complete to free table',
                             color: const Color(0xFF059669),
                             buttonLabel: 'Complete',
                             onAction: () => _handleCompleteTable(context, table),
@@ -1143,6 +1209,20 @@ class TablesFloorScreen extends StatelessWidget {
                                 crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
                                   if (table.isOccupied) ...[
+                                    if (table.hasServedOrder && !table.hasNewOrder && !table.hasReadyFood)
+                                      OutlinedButton.icon(
+                                        onPressed: () => _handleMarkTablePaymentCompleted(context, table),
+                                        icon: const Icon(Icons.verified_outlined, size: 14),
+                                        label: const Text('Mark Paid', style: TextStyle(fontSize: 12)),
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor: const Color(0xFF059669),
+                                          side: const BorderSide(color: Color(0xFF059669)),
+                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                          minimumSize: const Size(0, 32),
+                                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                        ),
+                                      ),
                                     if (table.canCompleteTable && !table.hasServedOrder && !hasActionBanner)
                                       OutlinedButton.icon(
                                         onPressed: () => _handleCompleteTable(context, table),
@@ -1707,6 +1787,12 @@ class _TableOrdersSheet extends StatefulWidget {
     String? successSubject,
     VoidCallback? onSuccess,
   }) onCompleteTable;
+  final Future<void> Function(
+    DiningTableModel table, {
+    int? specificOrderId,
+    String? successSubject,
+    VoidCallback? onSuccess,
+  }) onMarkPaymentCompleted;
 
   const _TableOrdersSheet({
     required this.initialTable,
@@ -1716,6 +1802,7 @@ class _TableOrdersSheet extends StatefulWidget {
     required this.onAttendTable,
     required this.onServeTable,
     required this.onCompleteTable,
+    required this.onMarkPaymentCompleted,
   });
 
   @override
@@ -2181,34 +2268,68 @@ class _TableOrdersSheetState extends State<_TableOrdersSheet> {
                         ),
                       ],
 
-                      // Quick Action Button Row (Add KOT + Complete Table when ready to finish)
+                      // Quick Action Button Row (Add KOT + Complete Table + Mark Payment Completed)
                       if (liveTable.canCompleteTable)
-                        Row(
+                        Column(
                           children: [
-                            Expanded(
-                              child: ElevatedButton.icon(
-                                onPressed: () {
-                                  Navigator.pop(context);
-                                  widget.onStartOrder(liveTable);
-                                },
-                                icon: const Icon(Icons.add_shopping_cart, size: 17),
-                                label: const Text('+ Add KOT'),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: isDark ? AppColors.brandBase : AppColors.brandPrimary,
-                                  foregroundColor: isDark ? const Color(0xFF1E1B4B) : Colors.white,
-                                  padding: const EdgeInsets.symmetric(vertical: 13),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: ElevatedButton.icon(
+                                    onPressed: () {
+                                      Navigator.pop(context);
+                                      widget.onStartOrder(liveTable);
+                                    },
+                                    icon: const Icon(Icons.add_shopping_cart, size: 17),
+                                    label: const Text('+ Add KOT'),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: isDark ? AppColors.brandBase : AppColors.brandPrimary,
+                                      foregroundColor: isDark ? const Color(0xFF1E1B4B) : Colors.white,
+                                      padding: const EdgeInsets.symmetric(vertical: 13),
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                    ),
+                                  ),
                                 ),
-                              ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: ElevatedButton.icon(
+                                    onPressed: _isActionInProgress
+                                        ? null
+                                        : () async {
+                                            setState(() => _isActionInProgress = true);
+                                            await widget.onCompleteTable(
+                                              liveTable,
+                                              onSuccess: () {
+                                                if (mounted && Navigator.canPop(context)) {
+                                                  Navigator.pop(context);
+                                                }
+                                              },
+                                            );
+                                            if (mounted) {
+                                              setState(() => _isActionInProgress = false);
+                                            }
+                                          },
+                                    icon: const Icon(Icons.task_alt, size: 17),
+                                    label: const Text('Complete'),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: const Color(0xFF059669),
+                                      foregroundColor: Colors.white,
+                                      padding: const EdgeInsets.symmetric(vertical: 13),
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: ElevatedButton.icon(
+                            const SizedBox(height: 10),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
                                 onPressed: _isActionInProgress
                                     ? null
                                     : () async {
                                         setState(() => _isActionInProgress = true);
-                                        await widget.onCompleteTable(
+                                        await widget.onMarkPaymentCompleted(
                                           liveTable,
                                           onSuccess: () {
                                             if (mounted && Navigator.canPop(context)) {
@@ -2220,12 +2341,12 @@ class _TableOrdersSheetState extends State<_TableOrdersSheet> {
                                           setState(() => _isActionInProgress = false);
                                         }
                                       },
-                                icon: const Icon(Icons.task_alt, size: 17),
-                                label: const Text('Complete'),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFF059669),
-                                  foregroundColor: Colors.white,
-                                  padding: const EdgeInsets.symmetric(vertical: 13),
+                                icon: const Icon(Icons.verified_outlined, size: 17),
+                                label: const Text('Mark Payment as Completed'),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: const Color(0xFF059669),
+                                  side: const BorderSide(color: Color(0xFF059669), width: 1.5),
+                                  padding: const EdgeInsets.symmetric(vertical: 12),
                                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                                 ),
                               ),
@@ -2400,7 +2521,36 @@ class _TableOrdersSheetState extends State<_TableOrdersSheet> {
                                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                         ),
                                       )
-                                    else if (ord.isServed)
+                                    else if (ord.isServed) ...[
+                                      if (!ord.isPaid)
+                                        ElevatedButton.icon(
+                                          onPressed: _isActionInProgress
+                                              ? null
+                                              : () async {
+                                                  setState(() => _isActionInProgress = true);
+                                                  await widget.onMarkPaymentCompleted(
+                                                    liveTable,
+                                                    specificOrderId: ord.id,
+                                                    successSubject: 'Order ${ord.orderNumber}',
+                                                    onSuccess: () {
+                                                      if (mounted && Navigator.canPop(context)) {
+                                                        Navigator.pop(context);
+                                                      }
+                                                    },
+                                                  );
+                                                  if (mounted) {
+                                                    setState(() => _isActionInProgress = false);
+                                                  }
+                                                },
+                                          icon: const Icon(Icons.verified_outlined, size: 14),
+                                          label: const Text('Mark Paid', style: TextStyle(fontSize: 12)),
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: const Color(0xFF059669),
+                                            foregroundColor: Colors.white,
+                                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                          ),
+                                        ),
                                       ElevatedButton.icon(
                                         onPressed: _isActionInProgress
                                             ? null
@@ -2429,6 +2579,7 @@ class _TableOrdersSheetState extends State<_TableOrdersSheet> {
                                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                         ),
                                       ),
+                                    ],
                                     OutlinedButton.icon(
                                       onPressed: () {
                                         Navigator.pop(context);

@@ -4,13 +4,22 @@ import '../../core/constants/app_colors.dart';
 import '../../core/services/storage_service.dart';
 import '../../models/order_model.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/live_operations_provider.dart';
 import '../../providers/orders_provider.dart';
+import '../../providers/tables_provider.dart';
 import '../../widgets/empty_state_view.dart';
 import '../../widgets/order_card.dart';
 import 'order_details_dialog.dart';
 
-class OrdersTab extends StatelessWidget {
+class OrdersTab extends StatefulWidget {
   const OrdersTab({super.key});
+
+  @override
+  State<OrdersTab> createState() => _OrdersTabState();
+}
+
+class _OrdersTabState extends State<OrdersTab> {
+  final Set<int> _processingPaymentOrderIds = {};
 
   void _claimOrder(BuildContext context, OrderModel order) async {
     final myWaiterId = StorageService.instance.waiterUser?.id ?? context.read<AuthProvider>().currentWaiter?.id;
@@ -24,6 +33,48 @@ class OrdersTab extends StatelessWidget {
           backgroundColor: const Color(0xFF059669),
         ),
       );
+    }
+  }
+
+  Future<void> _markOrderPaymentCompleted(BuildContext context, OrderModel order) async {
+    if (_processingPaymentOrderIds.contains(order.id)) return;
+    setState(() => _processingPaymentOrderIds.add(order.id));
+    final tablesProv = context.read<TablesProvider>();
+    final ordersProv = context.read<OrdersProvider>();
+
+    try {
+      final ok = await tablesProv.markPaymentCompleted(order.id);
+      if (!context.mounted) return;
+      if (ok) {
+        ordersProv.optimisticUpdateOrderStatus(
+          order.id,
+          orderStatus: 'completed',
+          paymentStatus: 'paid',
+        );
+        ordersProv.fetchOrders(isSilent: true);
+        try {
+          context.read<LiveOperationsProvider>().fetchSummary(isSilent: true);
+        } catch (_) {}
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('✅ Payment marked as completed for ${order.orderNumber}!'),
+            backgroundColor: const Color(0xFF059669),
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(tablesProv.lastErrorMessage ?? 'Failed to mark payment as completed.'),
+            backgroundColor: const Color(0xFFDC2626),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _processingPaymentOrderIds.remove(order.id));
+      }
     }
   }
 
@@ -126,6 +177,10 @@ class OrdersTab extends StatelessWidget {
                                   onAccept: () => provider.acceptOrder(ord.uuid),
                                   onDecline: () => provider.declineOrder(ord.uuid),
                                   onReassignWaiter: ord.waiterId == null ? () => _claimOrder(context, ord) : null,
+                                  onMarkPaymentCompleted: (ord.isServed && !ord.isPaid)
+                                      ? () => _markOrderPaymentCompleted(context, ord)
+                                      : null,
+                                  isPaymentProcessing: _processingPaymentOrderIds.contains(ord.id),
                                 );
                               },
                             ),

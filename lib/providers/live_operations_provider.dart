@@ -43,6 +43,9 @@ class LiveOperationsProvider extends ChangeNotifier {
   NotificationSummaryModel? _summary;
   bool _isLoading = false;
   Timer? _pollingTimer;
+  final Set<int> _servingKotIds = {};
+
+  bool isServingKot(int kotId) => _servingKotIds.contains(kotId);
 
   final Set<int> _notifiedReadyKotIds = {};
   final Set<int> _notifiedConfirmationKotIds = {};
@@ -283,28 +286,78 @@ class LiveOperationsProvider extends ChangeNotifier {
     }
   }
 
+  /// Optimistically remove matching ready-to-serve items and mark notifications completed.
+  void optimisticMarkServed({int? kotId, int? orderId, int? tableId}) {
+    bool changed = false;
+    if (_summary != null) {
+      final remaining = _summary!.readyToServe.where((item) {
+        final matchKot = kotId != null && kotId > 0 && item.kotId == kotId;
+        final matchOrder = orderId != null && orderId > 0 && item.orderId == orderId;
+        final matchTable = tableId != null && tableId > 0 && item.tableId == tableId;
+        return !(matchKot || matchOrder || matchTable);
+      }).toList();
+      if (remaining.length != _summary!.readyToServe.length) {
+        _summary = _summary!.copyWith(
+          readyToServe: remaining,
+          readyToServeCount: remaining.length,
+        );
+        changed = true;
+      }
+    }
+
+    for (final n in _notifications) {
+      final matchKot = kotId != null && kotId > 0 && n.kotId == kotId;
+      final matchOrder = orderId != null && orderId > 0 && n.orderId == orderId;
+      final matchTable = tableId != null && tableId > 0 && n.tableId == tableId;
+      if ((matchKot || matchOrder || matchTable) && (!n.isCompleted || !n.isRead)) {
+        n.isCompleted = true;
+        n.isRead = true;
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      notifyListeners();
+    }
+  }
+
   /// Mark ready food as served (updates both KOT and Order on backend)
   Future<bool> markServed({required int kotId, required int orderId}) async {
+    if (kotId > 0 && _servingKotIds.contains(kotId)) {
+      return false;
+    }
+    final backupSummary = _summary;
+    if (kotId > 0) {
+      _servingKotIds.add(kotId);
+    }
+    optimisticMarkServed(kotId: kotId, orderId: orderId);
+    notifyListeners();
+
     try {
-      final kotOk = await _api.updateKotStatus(kotId, 'served');
-      final ordOk = await _api.markOrderServed(orderId);
+      final results = await Future.wait<bool>([
+        if (kotId > 0) _api.updateKotStatus(kotId, 'served') else Future.value(false),
+        if (orderId > 0) _api.updatePosOrderStatus(orderId, 'served') else Future.value(false),
+      ]);
+      final kotOk = results[0];
+      final ordOk = results[1];
 
-      _audio.playSuccess();
-
-      // Mark matching notification as completed
-      for (final n in _notifications) {
-        if (n.kotId == kotId || n.orderId == orderId) {
-          n.isCompleted = true;
-          n.isRead = true;
-        }
+      if (kotOk || ordOk) {
+        _audio.playSuccess();
+        await fetchSummary(isSilent: true);
+        return true;
       }
 
-      // Immediately refresh summary to sync counts
-      await fetchSummary(isSilent: true);
-      return kotOk || ordOk;
+      _summary = backupSummary;
+      return false;
     } catch (e) {
       debugPrint('LiveOperationsProvider markServed error: $e');
+      _summary = backupSummary;
       return false;
+    } finally {
+      if (kotId > 0) {
+        _servingKotIds.remove(kotId);
+      }
+      notifyListeners();
     }
   }
 

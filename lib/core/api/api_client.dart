@@ -32,6 +32,9 @@ class ApiClient {
   static void Function(int elapsedMs)? onRequestLatency;
   static void Function(DioExceptionType type)? onNetworkFailure;
 
+  /// Set to true only when debugging polling GET requests/responses.
+  static bool verboseGetLogging = false;
+
   String? lastLoginError;
 
   // Global cache of order-to-waiter, table-to-waiter, and order-to-KOT mappings
@@ -139,6 +142,8 @@ class ApiClient {
 
   late Dio _dio;
   final Map<String, String> _cookies = {};
+  String? lastErrorMessage;
+  double? lastErrorDue;
 
   // In-memory state for Demo Mode & Offline simulation
   final List<WaiterModel> _mockWaiters = MockRestaurantData.getInitialWaiters();
@@ -253,7 +258,8 @@ class ApiClient {
           }
 
           options.extra['_reqStartMs'] = DateTime.now().millisecondsSinceEpoch;
-          if (kDebugMode) {
+          final isGetRequest = options.method.toUpperCase() == 'GET';
+          if (kDebugMode && (!isGetRequest || verboseGetLogging)) {
             debugPrint('🌐 [API REQ] ${options.method} => ${options.uri}');
             if (options.data != null) {
               debugPrint('📦 [API REQ BODY] ${options.method} ${options.uri}\n${_formatLogPayload(options.data)}');
@@ -267,7 +273,8 @@ class ApiClient {
           if (startMs is int) {
             onRequestLatency?.call(DateTime.now().millisecondsSinceEpoch - startMs);
           }
-          if (kDebugMode) {
+          final isGetRequest = response.requestOptions.method.toUpperCase() == 'GET';
+          if (kDebugMode && (!isGetRequest || verboseGetLogging)) {
             debugPrint('✅ [API ${response.statusCode}] ${response.requestOptions.uri}');
             if (response.data != null) {
               debugPrint('📥 [API RES] ${response.requestOptions.uri}\n${_formatLogPayload(response.data)}');
@@ -1979,7 +1986,7 @@ class ApiClient {
         liveOk = true;
       } else {
         for (final oId in targetOrderIds) {
-          final ok = await updatePosOrderStatus(oId, 'completed');
+          final ok = await markPaymentCompleted(oId);
           if (ok) liveOk = true;
         }
       }
@@ -1996,51 +2003,57 @@ class ApiClient {
       final ord = _mockOrders[i];
       if (targetOrderIds.contains(ord.id) || (resolvedTableId != null && ord.tableId == resolvedTableId && !ord.isDeclined)) {
         resolvedTableId ??= ord.tableId;
-        _mockOrders[i] = ord.copyWith(orderStatus: 'completed');
-      }
-    }
-
-    if (resolvedTableId != null) {
-      final tIdx = _mockTables.indexWhere((t) => t.id == resolvedTableId);
-      if (tIdx != -1) {
-        final tbl = _mockTables[tIdx];
-        _mockTables[tIdx] = DiningTableModel(
-          id: tbl.id,
-          tableNumber: tbl.tableNumber,
-          tableCode: tbl.tableCode,
-          areaId: tbl.areaId,
-          area: tbl.area,
-          capacity: tbl.capacity,
-          status: 'available',
-          availableStatus: 'available',
-          waiterId: tbl.waiterId,
-          waiterName: tbl.waiterName,
-          backupWaiterId: tbl.backupWaiterId,
-          backupWaiterName: tbl.backupWaiterName,
-          activeOrderId: null,
-          activeWaiterRequestId: null,
-          guestCount: 0,
-          occupiedPaxTotal: 0,
-          seatsLeft: tbl.capacity,
-          isLocked: false,
-          isLockedByMe: false,
-          hasActiveWaiterRequest: false,
-          activeWaiterRequestsCount: 0,
-          billRequestsCount: 0,
-          pendingConfirmationsCount: 0,
-          readyRoundsCount: 0,
-          isReservationActive: tbl.isReservationActive,
-          reservationTime: tbl.reservationTime,
-          reservationCustomer: tbl.reservationCustomer,
-          reservationPartySize: tbl.reservationPartySize,
-          runningOrders: const [],
-          runningOrdersCount: 0,
-          activeOrder: null,
+        _mockOrders[i] = ord.copyWith(
+          orderStatus: 'completed',
+          paymentStatus: 'paid',
         );
       }
     }
 
+    if (resolvedTableId != null) {
+      _clearMockTableToAvailable(resolvedTableId);
+    }
+
     return true;
+  }
+
+  void _clearMockTableToAvailable(int tableId) {
+    final tIdx = _mockTables.indexWhere((t) => t.id == tableId);
+    if (tIdx == -1) return;
+    final tbl = _mockTables[tIdx];
+    _mockTables[tIdx] = DiningTableModel(
+      id: tbl.id,
+      tableNumber: tbl.tableNumber,
+      tableCode: tbl.tableCode,
+      areaId: tbl.areaId,
+      area: tbl.area,
+      capacity: tbl.capacity,
+      status: 'available',
+      availableStatus: 'available',
+      waiterId: tbl.waiterId,
+      waiterName: tbl.waiterName,
+      backupWaiterId: tbl.backupWaiterId,
+      backupWaiterName: tbl.backupWaiterName,
+      activeOrderId: null,
+      activeWaiterRequestId: null,
+      guestCount: 0,
+      occupiedPaxTotal: 0,
+      seatsLeft: tbl.capacity,
+      isLocked: false,
+      isLockedByMe: false,
+      hasActiveWaiterRequest: false,
+      activeWaiterRequestsCount: 0,
+      billRequestsCount: 0,
+      pendingConfirmationsCount: 0,
+      readyRoundsCount: 0,
+      isReservationActive: tbl.isReservationActive,
+      reservationTime: tbl.reservationTime,
+      reservationCustomer: tbl.reservationCustomer,
+      reservationPartySize: tbl.reservationPartySize,
+      runningOrders: const [],
+      runningOrdersCount: 0,
+      activeOrder: null,
+    );
   }
 
   Future<BillModel?> getOrderBill(int id) async {
@@ -2049,10 +2062,35 @@ class ApiClient {
         final response = await _dio.get(ApiEndpoints.orderBill(id));
         final data = response.data;
         if (data is Map<String, dynamic>) {
-          return BillModel.fromJson(data['data'] is Map<String, dynamic> ? data['data'] : data);
+          final rawBill = data['bill'] is Map<String, dynamic>
+              ? data['bill'] as Map<String, dynamic>
+              : (data['order'] is Map<String, dynamic>
+                  ? data['order'] as Map<String, dynamic>
+                  : (data['data'] is Map<String, dynamic>
+                      ? data['data'] as Map<String, dynamic>
+                      : data));
+          final parsed = BillModel.fromJson(rawBill);
+          if (parsed.total > 0.001 || parsed.balanceDue > 0.001 || parsed.paidAmount > 0.001) {
+            return parsed;
+          }
         }
       } catch (e) {
         debugPrint('getOrderBill live endpoint notice: $e');
+      }
+      // Fallback to GET /api/v1/waiter/pos/orders/{id} which returns amount_due
+      try {
+        final response = await _dio.get(ApiEndpoints.posOrderDetail(id));
+        final data = response.data;
+        if (data is Map<String, dynamic>) {
+          final orderData = (data['order'] is Map<String, dynamic>)
+              ? data['order']
+              : (data['data'] is Map<String, dynamic> ? data['data'] : data);
+          if (orderData is Map<String, dynamic>) {
+            return BillModel.fromJson(orderData);
+          }
+        }
+      } catch (e) {
+        debugPrint('getOrderBill orderDetail fallback notice: $e');
       }
     }
 
@@ -2126,7 +2164,13 @@ class ApiClient {
     }
   }
 
-  Future<bool> processOrderPayment(int id, {required String method, double? amount, double? tipAmount}) async {
+  Future<bool> processOrderPayment(
+    int id, {
+    required String method,
+    double? amount,
+    double? tipAmount,
+    bool markCompleted = false,
+  }) async {
     final bill = await getOrderBill(id);
     final payAmount = amount ?? bill?.balanceDue ?? 0.0;
 
@@ -2134,38 +2178,32 @@ class ApiClient {
       _mockTips[id] = tipAmount;
     }
 
-    final newPayment = BillPaymentRecord(
-      method: method.toLowerCase(),
-      amount: payAmount,
-      timestamp: DateTime.now(),
-    );
-    _mockPayments.putIfAbsent(id, () => []).add(newPayment);
+    if (payAmount > 0.001) {
+      final newPayment = BillPaymentRecord(
+        method: method.toLowerCase(),
+        amount: payAmount,
+        timestamp: DateTime.now(),
+      );
+      _mockPayments.putIfAbsent(id, () => []).add(newPayment);
+    }
 
     // Calculate updated balance
     final updatedBill = await getOrderBill(id);
     final isSettled = (updatedBill?.balanceDue ?? 0.0) <= 0.001;
+    final shouldComplete = markCompleted && isSettled;
 
     // Update in-memory order and table status
     final oIdx = _mockOrders.indexWhere((o) => o.id == id);
     if (oIdx != -1) {
       final order = _mockOrders[oIdx];
       _mockOrders[oIdx] = order.copyWith(
-        orderStatus: isSettled ? 'paid' : 'payment_due',
+        orderStatus: shouldComplete ? 'completed' : (isSettled ? 'paid' : 'payment_due'),
+        paymentStatus: isSettled ? 'paid' : 'pending',
       );
       final tIdx = _mockTables.indexWhere((t) => t.id == order.tableId);
       if (tIdx != -1) {
         if (isSettled) {
-          _mockTables[tIdx] = _mockTables[tIdx].copyWith(
-            status: 'vacant',
-            availableStatus: 'available',
-            activeOrderId: null,
-            isLocked: false,
-            billRequestsCount: 0,
-            hasActiveWaiterRequest: false,
-            activeWaiterRequestsCount: 0,
-            runningOrders: [],
-            runningOrdersCount: 0,
-          );
+          _clearMockTableToAvailable(order.tableId);
         } else {
           _mockTables[tIdx] = _mockTables[tIdx].copyWith(
             status: 'occupied',
@@ -2184,22 +2222,119 @@ class ApiClient {
       }
     }
 
-    if (_isDemoMode) {
+    if (_isDemoMode || !_hasAuthToken) {
       return true;
     }
 
+    lastErrorMessage = null;
     try {
       final Map<String, dynamic> payData = {
-        'method': method,
+        'payment_method': method.toLowerCase(),
         'amount': payAmount,
       };
       if (tipAmount != null) payData['tip_amount'] = tipAmount;
       final response = await _dio.post(ApiEndpoints.orderPayment(id), data: payData);
-      return response.statusCode == 200 || response.statusCode == 204;
+      final paymentOk = response.statusCode == 200 || response.statusCode == 201 || response.statusCode == 204;
+
+      if (paymentOk && markCompleted) {
+        final statusOk = await updatePosOrderStatus(id, 'completed');
+        if (bill != null && bill.tableId > 0) {
+          try {
+            await unlockTable(bill.tableId);
+          } catch (_) {}
+        }
+        return statusOk;
+      }
+      return paymentOk;
     } catch (e) {
+      if (e is DioException && e.response?.data is Map) {
+        final d = e.response!.data as Map;
+        lastErrorMessage = d['message']?.toString() ?? d['error']?.toString();
+      }
       debugPrint('processOrderPayment error: $e');
+      return false;
+    }
+  }
+
+  /// Marks an order's payment as completed (recording any remaining balance due
+  /// and transitioning the order status to completed/paid so sales appear in
+  /// the owner app).
+  Future<bool> markPaymentCompleted(
+    int id, {
+    String method = 'cash',
+    double? amount,
+    double? tipAmount,
+    int? tableId,
+  }) async {
+    final bill = await getOrderBill(id);
+    double remainingDue = amount ?? bill?.balanceDue ?? 0.0;
+    if (remainingDue <= 0.001 &&
+        amount == null &&
+        !_isDemoMode &&
+        _hasAuthToken &&
+        (bill == null || bill.total <= 0.001 || !bill.isFullyPaid)) {
+      final orderDetail = await getPosOrderDetail(id);
+      if (orderDetail != null && !orderDetail.isPaid && orderDetail.totalAmount > 0.001) {
+        remainingDue = orderDetail.totalAmount;
+      }
+    }
+
+    if (remainingDue > 0.001) {
+      return processOrderPayment(
+        id,
+        method: method,
+        amount: remainingDue,
+        tipAmount: tipAmount,
+        markCompleted: true,
+      );
+    }
+
+    if (tipAmount != null && tipAmount > 0) {
+      _mockTips[id] = tipAmount;
+    }
+
+    // Already paid in full: ensure local order/table and backend order status are marked completed
+    int? resolvedTableId = tableId ?? bill?.tableId;
+    final oIdx = _mockOrders.indexWhere((o) => o.id == id);
+    if (oIdx != -1) {
+      final order = _mockOrders[oIdx];
+      resolvedTableId ??= order.tableId;
+      _mockOrders[oIdx] = order.copyWith(
+        orderStatus: 'completed',
+        paymentStatus: 'paid',
+      );
+    }
+    if (resolvedTableId != null && resolvedTableId > 0) {
+      _clearMockTableToAvailable(resolvedTableId);
+    }
+
+    if (bill != null) {
+      final reqs = _mockRequests.where((r) => r.tableId == bill.tableId && r.isPending && r.type == 'bill').toList();
+      for (final r in reqs) {
+        await completeWaiterRequest(r.id);
+      }
+    }
+
+    if (_isDemoMode || !_hasAuthToken) {
       return true;
     }
+
+    final statusOk = await updatePosOrderStatus(id, 'completed');
+    if (!statusOk && lastErrorDue != null && lastErrorDue! > 0.001) {
+      return processOrderPayment(
+        id,
+        method: method,
+        amount: lastErrorDue!,
+        tipAmount: tipAmount,
+        markCompleted: true,
+      );
+    }
+    if (bill != null && bill.tableId > 0) {
+      try {
+        await unlockTable(bill.tableId);
+      } catch (_) {}
+    }
+    return statusOk;
   }
 
   Future<List<OfferModel>> getOffers() async {
@@ -2834,11 +2969,29 @@ class ApiClient {
   }
 
   /// POST /api/v1/waiter/pos/orders/{id}/status
-  Future<bool> updatePosOrderStatus(dynamic orderId, String status) async {
+  Future<bool> updatePosOrderStatus(
+    dynamic orderId,
+    String status, {
+    String? paymentStatus,
+  }) async {
+    lastErrorMessage = null;
+    lastErrorDue = null;
     if (_isDemoMode) {
       final idx = _mockOrders.indexWhere((o) => o.id.toString() == orderId.toString());
+      if (status.toLowerCase() == 'completed' && idx != -1 && paymentStatus?.toLowerCase() != 'paid') {
+        final order = _mockOrders[idx];
+        final bill = await getOrderBill(order.id);
+        final due = bill?.balanceDue ?? (order.isPaid ? 0.0 : order.totalAmount);
+        if (!order.isPaid && due > 0.001) {
+          lastErrorMessage = 'Bill is not paid yet. Amount due: ${due.toStringAsFixed(2)}';
+          return false;
+        }
+      }
       if (idx != -1) {
-        _mockOrders[idx] = _mockOrders[idx].copyWith(orderStatus: status);
+        _mockOrders[idx] = _mockOrders[idx].copyWith(
+          orderStatus: status,
+          paymentStatus: paymentStatus ?? _mockOrders[idx].paymentStatus,
+        );
       }
       return true;
     }
@@ -2848,11 +3001,23 @@ class ApiClient {
         ApiEndpoints.posUpdateOrderStatus(orderId),
         data: {
           'order_status': status,
-          'status': status,
+          if (status.toLowerCase() != 'completed') 'status': status,
+          if (paymentStatus != null && status.toLowerCase() != 'completed')
+            'payment_status': paymentStatus,
         },
       );
       return response.statusCode == 200 || response.statusCode == 204;
     } catch (e) {
+      if (e is DioException && e.response?.data is Map) {
+        final d = e.response!.data as Map;
+        lastErrorMessage = d['message']?.toString() ?? d['error']?.toString();
+        if (d['errors'] is Map && d['errors']['due'] != null) {
+          final rawDue = d['errors']['due'];
+          lastErrorDue = rawDue is num
+              ? rawDue.toDouble()
+              : double.tryParse(rawDue.toString());
+        }
+      }
       debugPrint('updatePosOrderStatus error: $e');
       return false;
     }

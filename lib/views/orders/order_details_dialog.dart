@@ -322,7 +322,7 @@ class OrderDetailsDialog extends StatelessWidget {
                                 specificOrderId: order.id,
                               );
                             } else {
-                              ok = await context.read<OrdersProvider>().updateOrderStatus(order.id, 'completed');
+                              ok = await tablesProv.markPaymentCompleted(order.id);
                             }
                             if (context.mounted && ok) {
                               try {
@@ -365,6 +365,47 @@ class OrderDetailsDialog extends StatelessWidget {
                           style: OutlinedButton.styleFrom(
                             foregroundColor: isDark ? AppColors.brandBase : AppColors.brandPrimary,
                             side: BorderSide(color: context.cardBorderColor),
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+                      if (!order.isPaid && order.orderStatus.toLowerCase() != 'cancelled') ...[
+                        ElevatedButton.icon(
+                          onPressed: () async {
+                            final tablesProv = context.read<TablesProvider>();
+                            OrdersProvider? ordersProv;
+                            LiveOperationsProvider? liveOpsProv;
+                            try {
+                              ordersProv = context.read<OrdersProvider>();
+                            } catch (_) {}
+                            try {
+                              liveOpsProv = context.read<LiveOperationsProvider>();
+                            } catch (_) {}
+                            final messenger = ScaffoldMessenger.of(context);
+                            Navigator.pop(context);
+                            final ok = await tablesProv.markPaymentCompleted(order.id);
+                            if (ok) {
+                              try {
+                                liveOpsProv?.fetchSummary(isSilent: true);
+                              } catch (_) {}
+                              try {
+                                ordersProv?.fetchOrders(isSilent: true);
+                              } catch (_) {}
+                              messenger.showSnackBar(
+                                SnackBar(
+                                  content: Text('✅ Payment marked as completed for ${order.orderNumber}!'),
+                                  backgroundColor: const Color(0xFF059669),
+                                ),
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.verified_outlined, size: 16),
+                          label: const Text('Mark Payment as Completed'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF059669),
+                            foregroundColor: Colors.white,
                             padding: const EdgeInsets.symmetric(vertical: 12),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                           ),

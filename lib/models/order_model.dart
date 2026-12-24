@@ -85,6 +85,7 @@ class OrderModel {
   final String waiterResponse; // 'pending', 'accepted', 'declined'
   final DateTime? waiterResponseAt;
   final String orderStatus; // 'pending', 'accepted', 'preparing', 'ready_to_serve', 'served', 'completed', 'cancelled'
+  final String? paymentStatus; // 'unpaid', 'pending', 'paid', 'completed'
   final double totalAmount;
   final int guestCount;
   final String? notes;
@@ -106,6 +107,7 @@ class OrderModel {
     this.waiterResponse = 'pending',
     this.waiterResponseAt,
     this.orderStatus = 'pending',
+    this.paymentStatus,
     this.totalAmount = 0.0,
     this.guestCount = 1,
     this.notes,
@@ -141,11 +143,13 @@ class OrderModel {
       orderStatus.toLowerCase() == 'billed' ||
       orderStatus.toLowerCase() == 'payment_due' ||
       orderStatus.toLowerCase() == 'bill_requested';
-  bool get isPaid => orderStatus.toLowerCase() == 'paid';
+  bool get isPaid =>
+      orderStatus.toLowerCase() == 'paid' ||
+      (paymentStatus?.toLowerCase() == 'paid') ||
+      (paymentStatus?.toLowerCase() == 'completed');
   bool get isServed => orderStatus.toLowerCase() == 'served';
   bool get isCompleted =>
       orderStatus.toLowerCase() == 'completed' ||
-      orderStatus.toLowerCase() == 'served' ||
       orderStatus.toLowerCase() == 'paid';
 
   factory OrderModel.fromJson(Map<String, dynamic> json) {
@@ -293,6 +297,7 @@ class OrderModel {
       waiterResponse: json['waiter_response']?.toString().toLowerCase() ?? 'pending',
       waiterResponseAt: parseNullableDate(json['waiter_response_at']),
       orderStatus: kitchenStatus,
+      paymentStatus: json['payment_status']?.toString().toLowerCase(),
       totalAmount: effectiveTotal,
       guestCount: gCount,
       notes: json['notes']?.toString() ?? json['order_note']?.toString() ?? json['special_instructions']?.toString(),
@@ -323,6 +328,7 @@ class OrderModel {
       'waiter_response': waiterResponse,
       'waiter_response_at': waiterResponseAt?.toIso8601String(),
       'status': orderStatus,
+      if (paymentStatus != null) 'payment_status': paymentStatus,
       'total_amount': totalAmount,
       'guest_count': guestCount,
       'notes': notes,
@@ -346,6 +352,7 @@ class OrderModel {
     String? waiterResponse,
     DateTime? waiterResponseAt,
     String? orderStatus,
+    String? paymentStatus,
     double? totalAmount,
     int? guestCount,
     String? notes,
@@ -367,6 +374,7 @@ class OrderModel {
       waiterResponse: waiterResponse ?? this.waiterResponse,
       waiterResponseAt: waiterResponseAt ?? this.waiterResponseAt,
       orderStatus: orderStatus ?? this.orderStatus,
+      paymentStatus: paymentStatus ?? this.paymentStatus,
       totalAmount: totalAmount ?? this.totalAmount,
       guestCount: guestCount ?? this.guestCount,
       notes: notes ?? this.notes,

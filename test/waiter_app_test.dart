@@ -3832,5 +3832,357 @@ void main() {
       expect(submitted.tableNumber, equals('Pickup'));
       expect(submitted.guestCount, equals(1));
     });
+
+    test('TablesProvider markPaymentCompleted settles balance and marks order completed', () async {
+      await StorageService.instance.setDemoMode(true);
+      final provider = TablesProvider(autoLoad: false);
+
+      final ok = await provider.markPaymentCompleted(101, method: 'upi');
+      expect(ok, isTrue);
+
+      final bill = await provider.getOrderBill(101);
+      expect(bill, isNotNull);
+      expect(bill!.isFullyPaid, isTrue);
+      expect(bill.balanceDue, closeTo(0.0, 0.001));
+
+      final orders = await ApiClient.instance.getRecentOrders();
+      final order101 = orders.firstWhere((o) => o.id == 101);
+      expect(order101.orderStatus, equals('completed'));
+      expect(order101.isPaid, isTrue);
+    });
+
+    testWidgets('BillScreen displays Complete payment and completes cash payment via picker', (tester) async {
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      await StorageService.instance.setDemoMode(true);
+      ApiClient.instance.resetMockData();
+      final tablesProvider = TablesProvider(autoLoad: false);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<TablesProvider>.value(value: tablesProvider),
+          ],
+          child: const MaterialApp(
+            home: BillScreen(orderId: 102),
+          ),
+        ),
+      );
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      final completeBtn = find.text('Complete payment');
+      expect(completeBtn, findsOneWidget);
+
+      await tester.ensureVisible(completeBtn);
+      await tester.tap(completeBtn);
+      await tester.pumpAndSettle();
+
+      // Picker shows Cash and UPI options
+      final cashOption = find.text('Cash').last;
+      expect(cashOption, findsOneWidget);
+      expect(find.text('UPI').last, findsOneWidget);
+
+      await tester.tap(cashOption);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(find.text('Payment Marked as Completed!'), findsOneWidget);
+      final updatedBill = await tablesProvider.getOrderBill(102);
+      expect(updatedBill, isNotNull);
+      expect(updatedBill!.isFullyPaid, isTrue);
+      expect(updatedBill.balanceDue, closeTo(0.0, 0.001));
+      expect(updatedBill.payments.last.method, equals('cash'));
+
+      final orders = await ApiClient.instance.getRecentOrders();
+      final order102 = orders.firstWhere((o) => o.id == 102);
+      expect(order102.orderStatus, equals('completed'));
+      expect(order102.isPaid, isTrue);
+    });
+
+    testWidgets('BillScreen Complete payment with UPI records full due and marks order completed', (tester) async {
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      await StorageService.instance.setDemoMode(true);
+      ApiClient.instance.resetMockData();
+      final tablesProvider = TablesProvider(autoLoad: false);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<TablesProvider>.value(value: tablesProvider),
+          ],
+          child: const MaterialApp(
+            home: BillScreen(orderId: 101),
+          ),
+        ),
+      );
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      final completeBtn = find.text('Complete payment');
+      expect(completeBtn, findsOneWidget);
+
+      await tester.ensureVisible(completeBtn);
+      await tester.tap(completeBtn);
+      await tester.pumpAndSettle();
+
+      final upiOption = find.text('UPI').last;
+      expect(upiOption, findsOneWidget);
+
+      await tester.tap(upiOption);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(find.text('Payment Marked as Completed!'), findsOneWidget);
+      final updatedBill = await tablesProvider.getOrderBill(101);
+      expect(updatedBill, isNotNull);
+      expect(updatedBill!.isFullyPaid, isTrue);
+      expect(updatedBill.balanceDue, closeTo(0.0, 0.001));
+      expect(updatedBill.payments.last.method, equals('upi'));
+
+      final orders = await ApiClient.instance.getRecentOrders();
+      final order101 = orders.firstWhere((o) => o.id == 101);
+      expect(order101.orderStatus, equals('completed'));
+      expect(order101.isPaid, isTrue);
+    });
+
+    test('Partial payment leaves bill open with balance due, and mark completed on unpaid bill is refused', () async {
+      await StorageService.instance.setDemoMode(true);
+      ApiClient.instance.resetMockData();
+      final api = ApiClient.instance;
+
+      final initialBill = await api.getOrderBill(101);
+      expect(initialBill, isNotNull);
+      final fullDue = initialBill!.balanceDue;
+      expect(fullDue, greaterThan(10.0));
+
+      // Mark completed on unpaid bill is refused with amount due and no order changes
+      final refused = await api.updatePosOrderStatus(101, 'completed');
+      expect(refused, isFalse);
+      expect(api.lastErrorMessage, contains('Amount due'));
+      final unchangedOrders = await api.getRecentOrders();
+      final unchanged101 = unchangedOrders.firstWhere((o) => o.id == 101);
+      expect(unchanged101.orderStatus, isNot(equals('completed')));
+      expect(unchanged101.isPaid, isFalse);
+
+      // Partial payment leaves bill open and shows remaining balance due
+      final partialOk = await api.processOrderPayment(101, method: 'cash', amount: 10.0);
+      expect(partialOk, isTrue);
+
+      final afterPartial = await api.getOrderBill(101);
+      expect(afterPartial, isNotNull);
+      expect(afterPartial!.isFullyPaid, isFalse);
+      expect(afterPartial.balanceDue, closeTo(fullDue - 10.0, 0.01));
+
+      // Still unpaid in full -> mark completed is still refused
+      final stillRefused = await api.updatePosOrderStatus(101, 'completed');
+      expect(stillRefused, isFalse);
+      expect(api.lastErrorMessage, contains('Amount due'));
+    });
+
+    test('BillModel.fromJson parses amount_due from order detail payload', () {
+      final bill = BillModel.fromJson({
+        'id': 555,
+        'order_number': 'ORD-555',
+        'table_id': 7,
+        'table_number': 'T-07',
+        'subtotal': 200.0,
+        'tax': 10.0,
+        'total_amount': 210.0,
+        'amount_due': 150.0,
+        'paid_amount': 60.0,
+        'payment_status': 'pending',
+      });
+
+      expect(bill.orderId, equals(555));
+      expect(bill.balanceDue, equals(150.0));
+      expect(bill.isFullyPaid, isFalse);
+      expect(bill.isPartiallyPaid, isTrue);
+    });
+
+    testWidgets('OrderDetailsDialog shows Mark Payment as Completed for unpaid orders and hides it for paid orders', (tester) async {
+      final tablesProvider = TablesProvider(autoLoad: false);
+
+      final unpaidOrder = OrderModel(
+        id: 102,
+        uuid: 'ord-102',
+        orderNumber: 'ORD-102',
+        tableId: 2,
+        tableNumber: 'T-02',
+        waiterResponse: 'accepted',
+        orderStatus: 'served',
+        paymentStatus: 'unpaid',
+        totalAmount: 450.0,
+        createdAt: DateTime.now(),
+      );
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<TablesProvider>.value(value: tablesProvider),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: OrderDetailsDialog(order: unpaidOrder),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('Mark Payment as Completed'), findsOneWidget);
+
+      final paidOrder = unpaidOrder.copyWith(orderStatus: 'completed', paymentStatus: 'paid');
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<TablesProvider>.value(value: tablesProvider),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: OrderDetailsDialog(order: paidOrder),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('Mark Payment as Completed'), findsNothing);
+    });
+
+    testWidgets('TablesFloorScreen shows Mark Paid after Serve and marks payment completed', (tester) async {
+      tester.view.physicalSize = const Size(430, 932);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      await StorageService.instance.setDemoMode(true);
+      await StorageService.instance.clearAuth();
+      await StorageService.instance.setTableViewType('list');
+      ApiClient.instance.resetMockData();
+
+      final tablesProvider = TablesProvider(autoLoad: false);
+      final reqProvider = WaiterRequestsProvider(autoLoad: false);
+      final liveOpsProvider = LiveOperationsProvider(autoLoad: false);
+      final ordersProvider = OrdersProvider(autoLoad: false);
+      final posProvider = PosMenuProvider(autoLoad: false);
+
+      tablesProvider.setTablesForTesting([
+        const DiningTableModel(
+          id: 4,
+          tableNumber: 'T-04',
+          tableCode: 'T-04',
+          area: 'Main Hall',
+          capacity: 4,
+          status: 'occupied',
+          availableStatus: 'running',
+          activeOrderId: 103,
+          readyRoundsCount: 1,
+          runningOrdersCount: 1,
+          runningOrders: [
+            {'id': 103, 'order_number': 'ORD-103', 'order_status': 'ready', 'pax': 2},
+          ],
+        ),
+      ]);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<TablesProvider>.value(value: tablesProvider),
+            ChangeNotifierProvider<WaiterRequestsProvider>.value(value: reqProvider),
+            ChangeNotifierProvider<LiveOperationsProvider>.value(value: liveOpsProvider),
+            ChangeNotifierProvider<OrdersProvider>.value(value: ordersProvider),
+            ChangeNotifierProvider<PosMenuProvider>.value(value: posProvider),
+          ],
+          child: const MaterialApp(
+            home: TablesFloorScreen(),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.text('Serve'), findsOneWidget);
+      await tester.tap(find.text('Serve'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('Order Served'), findsOneWidget);
+      expect(find.text('Mark Paid'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Mark Paid'));
+      await tester.pump();
+      await tester.tap(find.text('Mark Paid'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      final afterMarkPaid = tablesProvider.tables.firstWhere((t) => t.id == 4);
+      expect(afterMarkPaid.isOccupied, isFalse);
+      expect(afterMarkPaid.effectiveStatus, equals('available'));
+    });
+
+    test('completeTableOrder marks served order paymentStatus as paid', () async {
+      await StorageService.instance.setDemoMode(true);
+      await StorageService.instance.clearAuth();
+      await StorageService.instance.setTableViewType('list');
+      ApiClient.instance.resetMockData();
+
+      final tablesProvider = TablesProvider(autoLoad: false);
+      await tablesProvider.loadTables();
+      final table2 = tablesProvider.tables.firstWhere((t) => t.id == 2);
+
+      final ok = await tablesProvider.completeTableOrder(table2);
+      expect(ok, isTrue);
+
+      final orders = await ApiClient.instance.getRecentOrders();
+      final completedOrder = orders.firstWhere((o) => o.tableId == 2);
+      expect(completedOrder.orderStatus, equals('completed'));
+      expect(completedOrder.isPaid, isTrue);
+    });
+
+    testWidgets('OrderCard shows Mark Payment as Completed for served unpaid orders and isCompleted is false for served', (tester) async {
+      final servedUnpaidOrder = OrderModel(
+        id: 201,
+        uuid: 'ord-201',
+        orderNumber: 'ORD-201',
+        tableId: 4,
+        tableNumber: 'T-04',
+        waiterResponse: 'accepted',
+        orderStatus: 'served',
+        paymentStatus: 'unpaid',
+        totalAmount: 320.0,
+        createdAt: DateTime.now(),
+      );
+
+      expect(servedUnpaidOrder.isServed, isTrue);
+      expect(servedUnpaidOrder.isCompleted, isFalse);
+      expect(servedUnpaidOrder.isPaid, isFalse);
+
+      var tapped = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: OrderCard(
+              order: servedUnpaidOrder,
+              onMarkPaymentCompleted: () => tapped = true,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final btn = find.text('Mark Payment as Completed');
+      expect(btn, findsOneWidget);
+      await tester.tap(btn);
+      expect(tapped, isTrue);
+    });
   });
 }

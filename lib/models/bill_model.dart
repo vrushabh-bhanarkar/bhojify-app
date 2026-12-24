@@ -218,8 +218,13 @@ class BillModel {
       paid = paymentsList.fold(0.0, (s, p) => s + p.amount);
     }
 
-    double bal = parseNum(json['balance_due'] ?? json['due_amount'] ?? json['balance']);
-    if (bal <= 0.001 && json['balance_due'] == null) {
+    final rawBalance = json['balance_due'] ??
+        json['amount_due'] ??
+        json['due_amount'] ??
+        json['due'] ??
+        json['balance'];
+    double bal = parseNum(rawBalance);
+    if (rawBalance == null) {
       bal = (tot - paid).clamp(0.0, double.infinity);
     }
 
@@ -240,9 +245,16 @@ class BillModel {
       taxes['SGST (2.5%)'] = tx / 2;
     }
 
+    final rawStatus = (json['payment_status'] ?? json['status'])?.toString().toLowerCase();
+    final resolvedStatus = (rawStatus == 'paid' || bal <= 0.001)
+        ? 'paid'
+        : (paid > 0.001 ? 'payment_due' : (rawStatus ?? 'billed'));
+
     return BillModel(
-      orderId: json['order_id'] is int ? json['order_id'] : int.tryParse(json['order_id']?.toString() ?? '') ?? 0,
-      orderNumber: json['order_number']?.toString() ?? '#ORD-${json['order_id'] ?? ''}',
+      orderId: json['order_id'] is int
+          ? json['order_id']
+          : int.tryParse((json['order_id'] ?? json['id'])?.toString() ?? '') ?? 0,
+      orderNumber: json['order_number']?.toString() ?? '#ORD-${json['order_id'] ?? json['id'] ?? ''}',
       tableId: json['table_id'] is int ? json['table_id'] : int.tryParse(json['table_id']?.toString() ?? '') ?? 0,
       tableNumber: json['table_number']?.toString() ?? json['table_code']?.toString() ?? 'Table',
       guestCount: json['guest_count'] is int ? json['guest_count'] : int.tryParse(json['guest_count']?.toString() ?? '') ?? 1,
@@ -256,7 +268,7 @@ class BillModel {
       total: tot,
       paidAmount: paid,
       balanceDue: bal,
-      status: json['status']?.toString().toLowerCase() ?? (bal <= 0.001 ? 'paid' : 'billed'),
+      status: resolvedStatus,
       items: itemsList,
       payments: paymentsList,
     );

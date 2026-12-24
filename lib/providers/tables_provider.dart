@@ -645,53 +645,7 @@ class TablesProvider extends ChangeNotifier {
 
     final idx = _tables.indexWhere((t) => t.id == table.id);
     if (idx != -1) {
-      final original = _tables[idx];
-      final remainingRunning = specificOrderId == null
-          ? const <dynamic>[]
-          : original.runningOrders
-              .where((ro) => ro is! Map || ro['id']?.toString() != specificOrderId.toString())
-              .toList();
-      final hasRemaining = remainingRunning.isNotEmpty;
-      final int? nextActiveId = hasRemaining && remainingRunning.first is Map
-          ? (remainingRunning.first['id'] is int
-              ? remainingRunning.first['id'] as int
-              : int.tryParse(remainingRunning.first['id']?.toString() ?? ''))
-          : null;
-
-      _tables[idx] = DiningTableModel(
-        id: original.id,
-        tableNumber: original.tableNumber,
-        tableCode: original.tableCode,
-        areaId: original.areaId,
-        area: original.area,
-        capacity: original.capacity,
-        status: hasRemaining ? 'running' : (original.isReserved ? 'reserved' : 'available'),
-        availableStatus: hasRemaining ? 'running' : (original.isReserved ? 'reserved' : 'available'),
-        waiterId: original.waiterId,
-        waiterName: original.waiterName,
-        backupWaiterId: original.backupWaiterId,
-        backupWaiterName: original.backupWaiterName,
-        activeOrderId: nextActiveId,
-        activeWaiterRequestId: null,
-        guestCount: hasRemaining ? original.guestCount : 0,
-        occupiedPaxTotal: hasRemaining ? original.occupiedPaxTotal : 0,
-        seatsLeft: hasRemaining ? original.seatsLeft : original.capacity,
-        isLocked: hasRemaining ? original.isLocked : false,
-        isLockedByMe: hasRemaining ? original.isLockedByMe : false,
-        hasActiveWaiterRequest: false,
-        activeWaiterRequestsCount: 0,
-        billRequestsCount: 0,
-        pendingConfirmationsCount: 0,
-        readyRoundsCount: 0,
-        isReservationActive: original.isReservationActive,
-        reservationTime: original.reservationTime,
-        reservationCustomer: original.reservationCustomer,
-        reservationPartySize: original.reservationPartySize,
-        runningOrders: remainingRunning,
-        runningOrdersCount: remainingRunning.length,
-        activeOrder: hasRemaining ? original.activeOrder : null,
-      );
-      notifyListeners();
+      _optimisticCompleteTableOrders(idx, specificOrderId: specificOrderId);
     }
 
     final targetId = specificOrderId ?? (orderIds.isNotEmpty ? orderIds.first : table.activeOrderId);
@@ -710,6 +664,8 @@ class TablesProvider extends ChangeNotifier {
     return success;
   }
 
+  String? get lastErrorMessage => _api.lastErrorMessage;
+
   Future<BillModel?> getOrderBill(int orderId) async {
     return _api.getOrderBill(orderId);
   }
@@ -723,8 +679,88 @@ class TablesProvider extends ChangeNotifier {
     required String method,
     required double amount,
     double? tipAmount,
+    bool markCompleted = false,
   }) async {
     final success = await _api.processOrderPayment(
+      orderId,
+      method: method,
+      amount: amount,
+      tipAmount: tipAmount,
+      markCompleted: markCompleted,
+    );
+    if (success) {
+      _audio.playSuccess();
+      await loadTables(isSilent: true);
+    }
+    return success;
+  }
+
+  void _optimisticCompleteTableOrders(int idx, {int? specificOrderId}) {
+    final original = _tables[idx];
+    final remainingRunning = specificOrderId == null
+        ? const <dynamic>[]
+        : original.runningOrders
+            .where((ro) => ro is! Map || ro['id']?.toString() != specificOrderId.toString())
+            .toList();
+    final hasRemaining = remainingRunning.isNotEmpty;
+    final int? nextActiveId = hasRemaining && remainingRunning.first is Map
+        ? (remainingRunning.first['id'] is int
+            ? remainingRunning.first['id'] as int
+            : int.tryParse(remainingRunning.first['id']?.toString() ?? ''))
+        : null;
+
+    _tables[idx] = DiningTableModel(
+      id: original.id,
+      tableNumber: original.tableNumber,
+      tableCode: original.tableCode,
+      areaId: original.areaId,
+      area: original.area,
+      capacity: original.capacity,
+      status: hasRemaining ? 'running' : (original.isReserved ? 'reserved' : 'available'),
+      availableStatus: hasRemaining ? 'running' : (original.isReserved ? 'reserved' : 'available'),
+      waiterId: original.waiterId,
+      waiterName: original.waiterName,
+      backupWaiterId: original.backupWaiterId,
+      backupWaiterName: original.backupWaiterName,
+      activeOrderId: nextActiveId,
+      activeWaiterRequestId: null,
+      guestCount: hasRemaining ? original.guestCount : 0,
+      occupiedPaxTotal: hasRemaining ? original.occupiedPaxTotal : 0,
+      seatsLeft: hasRemaining ? original.seatsLeft : original.capacity,
+      isLocked: hasRemaining ? original.isLocked : false,
+      isLockedByMe: hasRemaining ? original.isLockedByMe : false,
+      hasActiveWaiterRequest: false,
+      activeWaiterRequestsCount: 0,
+      billRequestsCount: 0,
+      pendingConfirmationsCount: 0,
+      readyRoundsCount: 0,
+      isReservationActive: original.isReservationActive,
+      reservationTime: original.reservationTime,
+      reservationCustomer: original.reservationCustomer,
+      reservationPartySize: original.reservationPartySize,
+      runningOrders: remainingRunning,
+      runningOrdersCount: remainingRunning.length,
+      activeOrder: hasRemaining ? original.activeOrder : null,
+    );
+    notifyListeners();
+  }
+
+  /// Marks an order's payment as completed so the sale is recorded in the owner app.
+  Future<bool> markPaymentCompleted(
+    int orderId, {
+    String method = 'cash',
+    double? amount,
+    double? tipAmount,
+  }) async {
+    final backupTables = List<DiningTableModel>.from(_tables);
+    final idx = _tables.indexWhere((t) =>
+        t.activeOrderId == orderId ||
+        t.runningOrders.any((ro) => ro is Map && ro['id']?.toString() == orderId.toString()));
+    if (idx != -1) {
+      _optimisticCompleteTableOrders(idx, specificOrderId: orderId);
+    }
+
+    final success = await _api.markPaymentCompleted(
       orderId,
       method: method,
       amount: amount,
@@ -733,8 +769,61 @@ class TablesProvider extends ChangeNotifier {
     if (success) {
       _audio.playSuccess();
       await loadTables(isSilent: true);
+    } else {
+      _tables = backupTables;
+      notifyListeners();
     }
     return success;
+  }
+
+  /// Marks payment as completed for the active/served order(s) on [table]
+  /// (or [specificOrderId] when provided) and transitions the table to Available.
+  Future<bool> markTablePaymentCompleted(
+    DiningTableModel table, {
+    int? specificOrderId,
+    String method = 'cash',
+  }) async {
+    final orderIds = <int>{
+      if (specificOrderId != null && specificOrderId > 0) specificOrderId,
+      if (specificOrderId == null && table.activeOrderId != null && table.activeOrderId! > 0)
+        table.activeOrderId!,
+    };
+    if (specificOrderId == null) {
+      for (final ro in table.runningOrders) {
+        if (ro is Map) {
+          final id = ro['id'] is int ? ro['id'] as int : int.tryParse(ro['id']?.toString() ?? '');
+          if (id != null && id > 0) orderIds.add(id);
+        }
+      }
+    }
+
+    if (orderIds.isEmpty) {
+      return completeTableOrder(table, specificOrderId: specificOrderId);
+    }
+
+    final backupTables = List<DiningTableModel>.from(_tables);
+    final idx = _tables.indexWhere((t) => t.id == table.id);
+    if (idx != -1) {
+      _optimisticCompleteTableOrders(idx, specificOrderId: specificOrderId);
+    }
+
+    bool anySuccess = false;
+    for (final orderId in orderIds) {
+      final ok = await _api.markPaymentCompleted(orderId, method: method, tableId: table.id);
+      if (ok) anySuccess = true;
+    }
+
+    if (anySuccess) {
+      _audio.playSuccess();
+      try {
+        await _api.unlockTable(table.id);
+      } catch (_) {}
+      await loadTables(isSilent: true);
+    } else {
+      _tables = backupTables;
+      notifyListeners();
+    }
+    return anySuccess;
   }
 
   Future<List<TableAssignmentModel>> getTableAssignments() async {

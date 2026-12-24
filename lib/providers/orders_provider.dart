@@ -308,12 +308,41 @@ class OrdersProvider extends ChangeNotifier {
     return success;
   }
 
+  /// Optimistically update an order's status/paymentStatus in local state.
+  void optimisticUpdateOrderStatus(
+    dynamic orderId, {
+    String? orderStatus,
+    String? paymentStatus,
+  }) {
+    final idx = _allOrders.indexWhere((o) => o.id.toString() == orderId.toString());
+    if (idx != -1) {
+      _allOrders[idx] = _allOrders[idx].copyWith(
+        orderStatus: orderStatus,
+        paymentStatus: paymentStatus,
+      );
+      notifyListeners();
+    }
+  }
+
   /// Mark order served: POST /api/v1/waiter/pos/orders/{id}/status
   Future<bool> markOrderServed(dynamic orderId) async {
+    final idx = _allOrders.indexWhere((o) => o.id.toString() == orderId.toString());
+    final original = idx != -1 ? _allOrders[idx] : null;
+    if (original != null) {
+      _allOrders[idx] = original.copyWith(orderStatus: 'served');
+      notifyListeners();
+    }
+
     final success = await _api.markOrderServed(orderId);
     if (success) {
       _audio.playSuccess();
       await fetchOrders(isSilent: true);
+    } else if (original != null) {
+      final curIdx = _allOrders.indexWhere((o) => o.id.toString() == orderId.toString());
+      if (curIdx != -1) {
+        _allOrders[curIdx] = original;
+        notifyListeners();
+      }
     }
     return success;
   }

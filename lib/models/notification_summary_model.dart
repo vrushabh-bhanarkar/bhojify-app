@@ -78,6 +78,28 @@ class NotificationSummaryModel {
 
   int get totalCount => callWaiterCount + requestBillCount + needsConfirmationCount + readyToServeCount;
 
+  NotificationSummaryModel copyWith({
+    int? callWaiterCount,
+    int? requestBillCount,
+    int? needsConfirmationCount,
+    int? readyToServeCount,
+    List<ReadyToServeItem>? readyToServe,
+    List<NeedsConfirmationItem>? needsConfirmation,
+    List<dynamic>? requests,
+    DateTime? serverTime,
+  }) {
+    return NotificationSummaryModel(
+      callWaiterCount: callWaiterCount ?? this.callWaiterCount,
+      requestBillCount: requestBillCount ?? this.requestBillCount,
+      needsConfirmationCount: needsConfirmationCount ?? this.needsConfirmationCount,
+      readyToServeCount: readyToServeCount ?? this.readyToServeCount,
+      readyToServe: readyToServe ?? this.readyToServe,
+      needsConfirmation: needsConfirmation ?? this.needsConfirmation,
+      requests: requests ?? this.requests,
+      serverTime: serverTime ?? this.serverTime,
+    );
+  }
+
   factory NotificationSummaryModel.fromJson(Map<String, dynamic> rawJson) {
     final json = (rawJson['data'] is Map)
         ? Map<String, dynamic>.from(rawJson['data'] as Map)

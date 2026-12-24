@@ -6,6 +6,7 @@ import '../../core/services/storage_service.dart';
 import '../../core/utils/date_time_utils.dart';
 import '../../models/bill_model.dart';
 import '../../providers/tables_provider.dart';
+import '../../providers/orders_provider.dart';
 import '../../providers/waiter_requests_provider.dart';
 import '../../providers/live_operations_provider.dart';
 import '../../widgets/status_chip.dart';
@@ -23,6 +24,7 @@ class _BillScreenState extends State<BillScreen> {
   bool _isLoading = true;
   bool _isProcessingPayment = false;
   bool _isPaymentVerificationPending = false;
+  bool _isPaymentCompleted = false;
 
   // Tip selection
   double _tipPercent = 0.0;
@@ -129,11 +131,18 @@ class _BillScreenState extends State<BillScreen> {
     setState(() => _isProcessingPayment = true);
     final provider = context.read<TablesProvider>();
 
+    final baseTotal = _bill!.total > 0.001
+        ? (_bill!.total - _bill!.tipAmount + _tipAmount)
+        : ((_bill!.subtotal - _bill!.discount).clamp(0.0, double.infinity) + _bill!.tax + _tipAmount);
+    final currentDue = (_bill!.balanceDue + (_tipAmount - _bill!.tipAmount)).clamp(0.0, double.infinity);
+    final isFullPayment = payAmount >= (currentDue - 0.001) && payAmount >= (baseTotal - _bill!.paidAmount - 0.001);
+
     final success = await provider.processOrderPayment(
       widget.orderId,
       method: _selectedPaymentMethod,
       amount: payAmount,
       tipAmount: _tipAmount,
+      markCompleted: isFullPayment,
     );
 
     setState(() => _isProcessingPayment = false);
@@ -144,19 +153,18 @@ class _BillScreenState extends State<BillScreen> {
       // Reload updated bill
       final updatedBill = await provider.getOrderBill(widget.orderId);
       if (!mounted) return;
-      setState(() => _bill = updatedBill);
+      setState(() {
+        _bill = updatedBill;
+        if (isFullPayment && (updatedBill?.isFullyPaid ?? false)) {
+          _isPaymentCompleted = true;
+        }
+      });
 
       final isSettled = updatedBill != null && updatedBill.isFullyPaid;
 
       if (isSettled) {
-        context.read<TablesProvider>().fetchTables();
-        try {
-          context.read<WaiterRequestsProvider>().fetchRequests(isSilent: true);
-        } catch (_) {}
-        try {
-          context.read<LiveOperationsProvider>().fetchSummary(isSilent: true);
-        } catch (_) {}
-        _showSettlementReceiptDialog(updatedBill);
+        _syncRelatedProviders();
+        _showSettlementReceiptDialog(updatedBill, markedCompleted: isFullPayment);
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -173,15 +181,207 @@ class _BillScreenState extends State<BillScreen> {
       }
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Failed to process payment. Please verify network/API.'),
-          backgroundColor: Color(0xFFDC2626),
+        SnackBar(
+          content: Text(provider.lastErrorMessage ?? 'Failed to process payment. Please verify network/API.'),
+          backgroundColor: const Color(0xFFDC2626),
         ),
       );
     }
   }
 
-  void _showSettlementReceiptDialog(BillModel bill) {
+  void _syncRelatedProviders() {
+    try {
+      context.read<TablesProvider>().fetchTables();
+    } catch (_) {}
+    try {
+      context.read<OrdersProvider>().fetchOrders(isSilent: true);
+    } catch (_) {}
+    try {
+      context.read<WaiterRequestsProvider>().fetchRequests(isSilent: true);
+    } catch (_) {}
+    try {
+      context.read<LiveOperationsProvider>().fetchSummary(isSilent: true);
+    } catch (_) {}
+  }
+
+  Future<void> _showCompletePaymentSheet(double balanceDue, String currency) async {
+    final isDark = context.isDarkMode;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: context.surfaceColor,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Complete payment',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: context.textPrimaryColor,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Record full amount due ($currency${balanceDue.toStringAsFixed(2)}) and mark order completed.',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: context.textSecondaryColor,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _handleCompletePaymentWithMethod('cash', balanceDue);
+                      },
+                      icon: const Icon(Icons.payments_outlined, size: 20),
+                      label: const Text(
+                        'Cash',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF059669),
+                        side: const BorderSide(color: Color(0xFF059669), width: 1.5),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _handleCompletePaymentWithMethod('upi', balanceDue);
+                      },
+                      icon: const Icon(Icons.qr_code_2_outlined, size: 20),
+                      label: const Text(
+                        'UPI',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: isDark ? AppColors.brandBase : AppColors.brandPrimary,
+                        foregroundColor: isDark ? const Color(0xFF1E1B4B) : Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleCompletePaymentWithMethod(String method, double fullDue) async {
+    if (_bill == null) return;
+    setState(() {
+      _selectedPaymentMethod = method;
+      _isProcessingPayment = true;
+    });
+    final provider = context.read<TablesProvider>();
+
+    final success = await provider.markPaymentCompleted(
+      widget.orderId,
+      method: method,
+      amount: fullDue,
+      tipAmount: _tipAmount,
+    );
+
+    if (!mounted) return;
+    setState(() => _isProcessingPayment = false);
+
+    if (success) {
+      final updatedBill = await provider.getOrderBill(widget.orderId);
+      if (!mounted) return;
+      setState(() {
+        _bill = updatedBill ?? _bill;
+        _isPaymentCompleted = true;
+        _isPaymentVerificationPending = false;
+      });
+      _syncRelatedProviders();
+      if (updatedBill != null) {
+        _showSettlementReceiptDialog(updatedBill, markedCompleted: true);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('✅ Payment completed!'),
+            backgroundColor: Color(0xFF059669),
+          ),
+        );
+      }
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(provider.lastErrorMessage ?? 'Failed to complete payment. Please verify network/API.'),
+          backgroundColor: const Color(0xFFDC2626),
+        ),
+      );
+    }
+  }
+
+  Future<void> _handleMarkPaymentCompleted({double? overrideAmount}) async {
+    if (_bill == null) return;
+    setState(() => _isProcessingPayment = true);
+    final provider = context.read<TablesProvider>();
+
+    final netSubtotal = (_bill!.subtotal - _bill!.discount).clamp(0.0, double.infinity);
+    final calculatedTotal = netSubtotal + _bill!.tax + _tipAmount;
+    final remainingDue = overrideAmount ?? (calculatedTotal - _bill!.paidAmount).clamp(0.0, double.infinity);
+
+    final success = await provider.markPaymentCompleted(
+      widget.orderId,
+      method: _selectedPaymentMethod,
+      amount: remainingDue > 0.001 ? remainingDue : null,
+      tipAmount: _tipAmount,
+    );
+
+    if (!mounted) return;
+    setState(() => _isProcessingPayment = false);
+
+    if (success) {
+      final updatedBill = await provider.getOrderBill(widget.orderId);
+      if (!mounted) return;
+      setState(() {
+        _bill = updatedBill ?? _bill;
+        _isPaymentCompleted = true;
+        _isPaymentVerificationPending = false;
+      });
+      _syncRelatedProviders();
+      if (updatedBill != null) {
+        _showSettlementReceiptDialog(updatedBill, markedCompleted: true);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('✅ Payment marked as completed!'),
+            backgroundColor: Color(0xFF059669),
+          ),
+        );
+      }
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(provider.lastErrorMessage ?? 'Failed to complete order. Please verify network/API.'),
+          backgroundColor: const Color(0xFFDC2626),
+        ),
+      );
+    }
+  }
+
+  void _showSettlementReceiptDialog(BillModel bill, {bool markedCompleted = false}) {
     final currency = StorageService.instance.currencySymbol;
     final isDark = context.isDarkMode;
 
@@ -206,7 +406,7 @@ class _BillScreenState extends State<BillScreen> {
               ),
               const SizedBox(height: 16),
               Text(
-                'Bill Settled Successfully!',
+                markedCompleted ? 'Payment Marked as Completed!' : 'Bill Settled Successfully!',
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
@@ -216,7 +416,9 @@ class _BillScreenState extends State<BillScreen> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Order ${bill.orderNumber} is marked Paid. Table ${bill.tableNumber} has been freed for incoming guests.',
+                markedCompleted
+                    ? 'Order ${bill.orderNumber} payment is completed and recorded in sales. Table ${bill.tableNumber} has been freed.'
+                    : 'Order ${bill.orderNumber} is marked Paid. Table ${bill.tableNumber} has been freed for incoming guests.',
                 style: TextStyle(fontSize: 13, color: context.textSecondaryColor),
                 textAlign: TextAlign.center,
               ),
@@ -700,9 +902,12 @@ class _BillScreenState extends State<BillScreen> {
 
     final bill = _bill!;
     final netSubtotal = (bill.subtotal - bill.discount).clamp(0.0, double.infinity);
-    final calculatedTotal = netSubtotal + bill.tax + _tipAmount;
-    final calculatedBalanceDue = (calculatedTotal - bill.paidAmount).clamp(0.0, double.infinity);
-    final isFullyPaid = calculatedBalanceDue <= 0.001 || bill.isFullyPaid;
+    final extraTip = _tipAmount - bill.tipAmount;
+    final calculatedTotal = bill.total > 0.001
+        ? (bill.total + extraTip).clamp(0.0, double.infinity)
+        : (netSubtotal + bill.tax + _tipAmount);
+    final calculatedBalanceDue = (bill.balanceDue + extraTip).clamp(0.0, double.infinity);
+    final isFullyPaid = bill.isFullyPaid && calculatedBalanceDue <= 0.001;
 
     return Scaffold(
       backgroundColor: context.scaffoldBg,
@@ -716,6 +921,81 @@ class _BillScreenState extends State<BillScreen> {
           ),
         ],
       ),
+      bottomNavigationBar: !isFullyPaid
+          ? SafeArea(
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                decoration: BoxDecoration(
+                  color: context.surfaceColor,
+                  border: Border(top: BorderSide(color: context.cardBorderColor)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withAlpha(isDark ? 40 : 12),
+                      blurRadius: 10,
+                      offset: const Offset(0, -2),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Amount Due',
+                            style: TextStyle(fontSize: 11, color: context.textSecondaryColor),
+                          ),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              '$currency${calculatedBalanceDue.toStringAsFixed(2)}',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w900,
+                                color: context.textPrimaryColor,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      flex: 2,
+                      child: ElevatedButton.icon(
+                        onPressed: _isProcessingPayment
+                            ? null
+                            : () => _showCompletePaymentSheet(calculatedBalanceDue, currency),
+                        icon: _isProcessingPayment
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                              )
+                            : const Icon(Icons.verified_outlined, size: 17),
+                        label: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            _isProcessingPayment ? 'Processing...' : 'Complete payment',
+                            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF059669),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : null,
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -751,25 +1031,58 @@ class _BillScreenState extends State<BillScreen> {
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(color: const Color(0xFF059669).withAlpha(100)),
                 ),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(Icons.check_circle, color: Color(0xFF059669), size: 28),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Bill Fully Settled',
-                            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF059669)),
+                    Row(
+                      children: [
+                        const Icon(Icons.check_circle, color: Color(0xFF059669), size: 28),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _isPaymentCompleted ? 'Payment Completed' : 'Bill Fully Settled',
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF059669)),
+                              ),
+                              Text(
+                                _isPaymentCompleted
+                                    ? 'Payment is completed and sales are recorded for the owner app.'
+                                    : 'Order is paid. Mark payment as completed so sales appear in the owner app.',
+                                style: TextStyle(fontSize: 12, color: context.textSecondaryColor),
+                              ),
+                            ],
                           ),
-                          Text(
-                            'Order is paid and table is ready for checkout or vacated.',
-                            style: TextStyle(fontSize: 12, color: context.textSecondaryColor),
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
+                    if (!_isPaymentCompleted) ...[
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 44,
+                        child: ElevatedButton.icon(
+                          onPressed: _isProcessingPayment ? null : () => _handleMarkPaymentCompleted(),
+                          icon: _isProcessingPayment
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                )
+                              : const Icon(Icons.verified_outlined, size: 18),
+                          label: const Text(
+                            'Complete Order',
+                            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF059669),
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),

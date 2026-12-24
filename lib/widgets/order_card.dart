@@ -11,6 +11,8 @@ class OrderCard extends StatelessWidget {
   final VoidCallback? onAccept;
   final VoidCallback? onDecline;
   final VoidCallback? onReassignWaiter;
+  final VoidCallback? onMarkPaymentCompleted;
+  final bool isPaymentProcessing;
   final VoidCallback? onTap;
 
   const OrderCard({
@@ -19,6 +21,8 @@ class OrderCard extends StatelessWidget {
     this.onAccept,
     this.onDecline,
     this.onReassignWaiter,
+    this.onMarkPaymentCompleted,
+    this.isPaymentProcessing = false,
     this.onTap,
   });
 
@@ -342,6 +346,37 @@ class OrderCard extends StatelessWidget {
                       ),
                     ),
                   ],
+                ),
+              ],
+              if (!isUnaccepted && order.isServed && !order.isPaid && onMarkPaymentCompleted != null) ...[
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  height: 42,
+                  child: ElevatedButton.icon(
+                    onPressed: isPaymentProcessing ? null : onMarkPaymentCompleted,
+                    icon: isPaymentProcessing
+                        ? const SizedBox(
+                            width: 15,
+                            height: 15,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          )
+                        : const Icon(Icons.verified_outlined, size: 17),
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        isPaymentProcessing ? 'Processing...' : 'Mark Payment as Completed',
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                      ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF059669),
+                      foregroundColor: Colors.white,
+                      elevation: 1,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                    ),
+                  ),
                 ),
               ],
             ],
