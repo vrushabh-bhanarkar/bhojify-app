@@ -1,9 +1,13 @@
+import '../core/utils/date_time_utils.dart';
+
 class OrderItemModel {
   final int id;
   final String name;
   final int quantity;
   final double price;
   final String? notes;
+  final String? variation;
+  final List<String> modifiers;
 
   const OrderItemModel({
     required this.id,
@@ -11,6 +15,8 @@ class OrderItemModel {
     required this.quantity,
     required this.price,
     this.notes,
+    this.variation,
+    this.modifiers = const [],
   });
 
   double get subtotal => price * quantity;
@@ -24,6 +30,22 @@ class OrderItemModel {
     }
     if (itemName.isEmpty) itemName = 'Item';
 
+    List<String> mods = [];
+    if (json['modifiers'] is List) {
+      mods = (json['modifiers'] as List).map((m) {
+        if (m is Map) return m['name']?.toString() ?? '';
+        return m.toString();
+      }).where((s) => s.isNotEmpty).toList();
+    }
+
+    String? varName = json['variation']?.toString() ??
+        json['variant']?.toString() ??
+        json['variant_name']?.toString();
+    if (json['variation'] is Map) {
+      varName = json['variation']['name']?.toString() ??
+          json['variation']['variant_name']?.toString();
+    }
+
     return OrderItemModel(
       id: json['id'] is int ? json['id'] : int.tryParse(json['id'].toString()) ?? 0,
       name: itemName,
@@ -34,6 +56,8 @@ class OrderItemModel {
           ? (json['price'] as num).toDouble()
           : double.tryParse(json['price']?.toString() ?? '0') ?? 0.0,
       notes: json['notes']?.toString() ?? json['note']?.toString(),
+      variation: varName,
+      modifiers: mods,
     );
   }
 
@@ -44,6 +68,8 @@ class OrderItemModel {
       'quantity': quantity,
       'price': price,
       'notes': notes,
+      if (variation != null) 'variation': variation,
+      if (modifiers.isNotEmpty) 'modifiers': modifiers,
     };
   }
 }
@@ -59,6 +85,7 @@ class OrderModel {
   final String waiterResponse; // 'pending', 'accepted', 'declined'
   final DateTime? waiterResponseAt;
   final String orderStatus; // 'pending', 'accepted', 'preparing', 'ready_to_serve', 'served', 'completed', 'cancelled'
+  final String? paymentStatus; // 'unpaid', 'pending', 'paid', 'completed'
   final double totalAmount;
   final int guestCount;
   final String? notes;
@@ -80,6 +107,7 @@ class OrderModel {
     this.waiterResponse = 'pending',
     this.waiterResponseAt,
     this.orderStatus = 'pending',
+    this.paymentStatus,
     this.totalAmount = 0.0,
     this.guestCount = 1,
     this.notes,
@@ -96,24 +124,43 @@ class OrderModel {
   bool get isPendingAcceptance => waiterResponse.toLowerCase() == 'pending';
   bool get isAccepted => waiterResponse.toLowerCase() == 'accepted';
   bool get isDeclined => waiterResponse.toLowerCase() == 'declined';
-  bool get isReadyToServe => orderStatus.toLowerCase() == 'ready_to_serve';
-  bool get isPreparing => orderStatus.toLowerCase() == 'preparing';
-  bool get isCompleted => orderStatus.toLowerCase() == 'completed' || orderStatus.toLowerCase() == 'served';
+  bool get isReadyToServe =>
+      orderStatus.toLowerCase() == 'ready_to_serve' ||
+      orderStatus.toLowerCase() == 'ready' ||
+      orderStatus.toLowerCase() == 'food_ready' ||
+      orderStatus.toLowerCase() == 'food ready';
+  bool get isWaitingConfirmation =>
+      orderStatus.toLowerCase() == 'waiting_for_confirmation' ||
+      orderStatus.toLowerCase() == 'waiting confirmation' ||
+      orderStatus.toLowerCase() == 'pending_confirmation' ||
+      orderStatus.toLowerCase() == 'pending confirmation' ||
+      orderStatus.toLowerCase() == 'new_order';
+  bool get isPreparing =>
+      orderStatus.toLowerCase() == 'preparing' ||
+      orderStatus.toLowerCase() == 'in_kitchen' ||
+      orderStatus.toLowerCase() == 'in kitchen';
+  bool get isBilled =>
+      orderStatus.toLowerCase() == 'billed' ||
+      orderStatus.toLowerCase() == 'payment_due' ||
+      orderStatus.toLowerCase() == 'bill_requested';
+  bool get isPaid =>
+      orderStatus.toLowerCase() == 'paid' ||
+      (paymentStatus?.toLowerCase() == 'paid') ||
+      (paymentStatus?.toLowerCase() == 'completed');
+  bool get isServed => orderStatus.toLowerCase() == 'served';
+  bool get isCompleted =>
+      orderStatus.toLowerCase() == 'completed' ||
+      orderStatus.toLowerCase() == 'paid';
 
   factory OrderModel.fromJson(Map<String, dynamic> json) {
-    DateTime parseDate(dynamic val) {
-      if (val == null) return DateTime.now();
-      if (val is DateTime) return val;
-      return DateTime.tryParse(val.toString()) ?? DateTime.now();
-    }
+    DateTime parseDate(dynamic val) => parseServerDateTime(val);
 
-    DateTime? parseNullableDate(dynamic val) {
-      if (val == null) return null;
-      if (val is DateTime) return val;
-      return DateTime.tryParse(val.toString());
-    }
+    DateTime? parseNullableDate(dynamic val) => parseNullableServerDateTime(val);
 
     // Extract table info
+    final parsedTableId = json['table_id'] is int
+        ? json['table_id'] as int
+        : int.tryParse(json['table_id']?.toString() ?? '') ?? 0;
     String tNum = json['table_label']?.toString() ??
         json['table_number']?.toString() ??
         json['table_code']?.toString() ??
@@ -124,8 +171,28 @@ class OrderModel {
           tableObj['table_number']?.toString() ??
           tNum;
     }
+    if (tNum.isEmpty || tNum == 'null') {
+      tNum = '';
+    }
     if (tNum.isEmpty) {
-      tNum = 'T-${json['table_id'] ?? json['id'] ?? '1'}';
+      if (parsedTableId > 0) {
+        tNum = 'T-$parsedTableId';
+      } else {
+        final oType = (json['order_type'] ?? '').toString().trim().toLowerCase();
+        final cName = json['customer_name']?.toString().trim();
+        final pVia = json['placed_via']?.toString().trim();
+        if (oType == 'pickup' || oType == 'takeaway') {
+          tNum = oType == 'pickup' ? 'Pickup' : 'Takeaway';
+        } else if (oType == 'delivery') {
+          tNum = 'Delivery';
+        } else if (cName != null && cName.isNotEmpty) {
+          tNum = cName;
+        } else if (pVia != null && pVia.isNotEmpty) {
+          tNum = '${pVia.toUpperCase()} Order';
+        } else {
+          tNum = 'Takeaway';
+        }
+      }
     }
 
     // Extract waiter info
@@ -141,14 +208,40 @@ class OrderModel {
       wName = waiterObj['name']?.toString() ?? wName;
     }
 
-    // Extract items
-    final rawItems = json['items'] ?? json['order_items'] ?? [];
+    // Extract items (including nested KOT items when top-level items are omitted)
+    final rawItems = json['items'] ?? json['order_items'] ?? json['kot_items'] ?? [];
     List<OrderItemModel> itemsList = [];
     if (rawItems is List) {
       itemsList = rawItems
-          .whereType<Map<String, dynamic>>()
-          .map((e) => OrderItemModel.fromJson(e))
+          .whereType<Map>()
+          .map((e) => OrderItemModel.fromJson(Map<String, dynamic>.from(e)))
           .toList();
+    }
+    if (itemsList.isEmpty) {
+      final rawKots = json['kots'] ?? json['kot'];
+      if (rawKots is List) {
+        for (final k in rawKots) {
+          if (k is Map) {
+            final kItems = k['items'] ?? k['kot_items'] ?? k['order_items'];
+            if (kItems is List) {
+              for (final it in kItems) {
+                if (it is Map) {
+                  itemsList.add(OrderItemModel.fromJson(Map<String, dynamic>.from(it)));
+                }
+              }
+            }
+          }
+        }
+      } else if (rawKots is Map) {
+        final kItems = rawKots['items'] ?? rawKots['kot_items'] ?? rawKots['order_items'];
+        if (kItems is List) {
+          for (final it in kItems) {
+            if (it is Map) {
+              itemsList.add(OrderItemModel.fromJson(Map<String, dynamic>.from(it)));
+            }
+          }
+        }
+      }
     }
 
     final rawOrdNum = json['show_formatted_order_number']?.toString() ??
@@ -186,6 +279,11 @@ class OrderModel {
     final rawCount = json['items_count'];
     final int? itemsCountOverride = rawCount is int ? rawCount : int.tryParse(rawCount?.toString() ?? '');
 
+    final parsedTotal = parseAmount(json['total_amount'] ?? json['total'] ?? json['sub_total']);
+    final effectiveTotal = parsedTotal > 0
+        ? parsedTotal
+        : itemsList.fold<double>(0.0, (sum, i) => sum + i.subtotal);
+
     return OrderModel(
       id: json['id'] is int ? json['id'] : int.tryParse(json['id'].toString()) ?? 0,
       uuid: json['uuid']?.toString() ?? json['id'].toString(),
@@ -199,7 +297,8 @@ class OrderModel {
       waiterResponse: json['waiter_response']?.toString().toLowerCase() ?? 'pending',
       waiterResponseAt: parseNullableDate(json['waiter_response_at']),
       orderStatus: kitchenStatus,
-      totalAmount: parseAmount(json['total_amount'] ?? json['total']),
+      paymentStatus: json['payment_status']?.toString().toLowerCase(),
+      totalAmount: effectiveTotal,
       guestCount: gCount,
       notes: json['notes']?.toString() ?? json['order_note']?.toString() ?? json['special_instructions']?.toString(),
       items: itemsList,
@@ -207,7 +306,13 @@ class OrderModel {
       statusLabel: json['status_label']?.toString() ?? json['payment_status_label']?.toString(),
       viewUrl: json['view_url']?.toString(),
       posDetailUrl: json['pos_detail_url']?.toString(),
-      createdAt: parseDate(json['created_at']),
+      createdAt: parseDate(
+        json['created_at'] ??
+            json['order_date_time'] ??
+            json['date_time'] ??
+            json['placed_at'] ??
+            json['createdAt'],
+      ),
     );
   }
 
@@ -223,6 +328,7 @@ class OrderModel {
       'waiter_response': waiterResponse,
       'waiter_response_at': waiterResponseAt?.toIso8601String(),
       'status': orderStatus,
+      if (paymentStatus != null) 'payment_status': paymentStatus,
       'total_amount': totalAmount,
       'guest_count': guestCount,
       'notes': notes,
@@ -246,6 +352,7 @@ class OrderModel {
     String? waiterResponse,
     DateTime? waiterResponseAt,
     String? orderStatus,
+    String? paymentStatus,
     double? totalAmount,
     int? guestCount,
     String? notes,
@@ -267,6 +374,7 @@ class OrderModel {
       waiterResponse: waiterResponse ?? this.waiterResponse,
       waiterResponseAt: waiterResponseAt ?? this.waiterResponseAt,
       orderStatus: orderStatus ?? this.orderStatus,
+      paymentStatus: paymentStatus ?? this.paymentStatus,
       totalAmount: totalAmount ?? this.totalAmount,
       guestCount: guestCount ?? this.guestCount,
       notes: notes ?? this.notes,

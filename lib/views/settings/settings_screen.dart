@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
@@ -430,13 +431,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           SizedBox(
                             width: double.infinity,
                             child: OutlinedButton.icon(
+                              onPressed: () => settings.testVibration(),
+                              icon: const Icon(Icons.vibration, size: 16),
+                              label: const Text('Test Vibration'),
+                              style: OutlinedButton.styleFrom(
+                                side: BorderSide(color: context.cardBorderColor),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton.icon(
                               onPressed: () {
                                 settings.testAudio();
+                                settings.testVibration();
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
                                     duration: const Duration(seconds: 5),
                                     behavior: SnackBarBehavior.floating,
-                                    margin: const EdgeInsets.all(16),
+                                    width: 380,
                                     backgroundColor: context.surfaceColor,
                                     elevation: 8,
                                     shape: RoundedRectangleBorder(
@@ -594,14 +609,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ),
                           ),
                           DropdownButton<int>(
-                            value: settings.pollInterval,
+                            value: const [3, 5, 10, 15, 30, 60].contains(settings.pollInterval)
+                                ? settings.pollInterval
+                                : 5,
                             dropdownColor: context.cardColor,
                             underline: const SizedBox(),
                             items: const [
                               DropdownMenuItem(value: 3, child: Text('3s (Fast)')),
                               DropdownMenuItem(value: 5, child: Text('5s (Normal)')),
                               DropdownMenuItem(value: 10, child: Text('10s')),
+                              DropdownMenuItem(value: 15, child: Text('15s')),
                               DropdownMenuItem(value: 30, child: Text('30s (Eco)')),
+                              DropdownMenuItem(value: 60, child: Text('60s (Slow)')),
                             ],
                             onChanged: (val) {
                               if (val != null) settings.setPollInterval(val);
@@ -613,53 +632,55 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       Divider(color: context.cardBorderColor, height: 1),
                       const SizedBox(height: 14),
 
-                      // Server URL & Ping
-                      TextField(
-                        controller: _urlController,
-                        decoration: InputDecoration(
-                          labelText: 'Restaurant Server Base URL',
-                          hintText: 'https://resteraunt.n2nhostings.com',
-                          suffixIcon: IconButton(
-                            icon: Icon(
-                              Icons.check,
-                              color: isDark ? AppColors.brandBase : AppColors.brandPrimary,
+                      // Server URL & Ping (Hidden in release mode to not expose internal URLs)
+                      if (!kReleaseMode) ...[
+                        TextField(
+                          controller: _urlController,
+                          decoration: InputDecoration(
+                            labelText: 'Restaurant Server Base URL',
+                            hintText: 'https://bhojify.45-129-86-101.nip.io/restaurant/terrace-tales',
+                            suffixIcon: IconButton(
+                              icon: Icon(
+                                Icons.check,
+                                color: isDark ? AppColors.brandBase : AppColors.brandPrimary,
+                              ),
+                              onPressed: () {
+                                final url = _urlController.text.trim();
+                                context.read<AuthProvider>().updateBaseUrl(url);
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('Server URL updated!')),
+                                );
+                              },
                             ),
-                            onPressed: () {
-                              final url = _urlController.text.trim();
-                              context.read<AuthProvider>().updateBaseUrl(url);
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('Server URL updated!')),
-                              );
-                            },
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          ActionChip(
-                            avatar: Icon(
-                              Icons.cloud_done,
-                              size: 14,
-                              color: isDark ? AppColors.brandBase : AppColors.brandPrimary,
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            ActionChip(
+                              avatar: Icon(
+                                Icons.cloud_done,
+                                size: 14,
+                                color: isDark ? AppColors.brandBase : AppColors.brandPrimary,
+                              ),
+                              label: const Text('Reset to Bhojify Server', style: TextStyle(fontSize: 11)),
+                              backgroundColor: context.surfaceColor,
+                              side: BorderSide(color: context.cardBorderColor),
+                              onPressed: () {
+                                _urlController.text = 'https://bhojify.45-129-86-101.nip.io/restaurant/terrace-tales';
+                                context.read<AuthProvider>().updateBaseUrl('https://bhojify.45-129-86-101.nip.io/restaurant/terrace-tales');
+                              },
                             ),
-                            label: const Text('Reset to resteraunt.n2nhostings.com', style: TextStyle(fontSize: 11)),
-                            backgroundColor: context.surfaceColor,
-                            side: BorderSide(color: context.cardBorderColor),
-                            onPressed: () {
-                              _urlController.text = 'https://resteraunt.n2nhostings.com';
-                              context.read<AuthProvider>().updateBaseUrl('https://resteraunt.n2nhostings.com');
-                            },
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                      ],
                       Row(
                         children: [
                           OutlinedButton.icon(
                             onPressed: settings.isTestingConnection
                                 ? null
-                                : () => settings.testServerConnection(_urlController.text.trim()),
+                                : () => settings.testServerConnection(settings.baseUrl),
                             icon: settings.isTestingConnection
                                 ? const SizedBox(
                                     width: 14,
@@ -749,7 +770,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Version 1.0.1 (Build 2)',
+                        'Version 1.0.2 (Build 3)',
                         textAlign: TextAlign.center,
                         style: TextStyle(fontSize: 12, color: context.textSecondaryColor),
                       ),

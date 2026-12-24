@@ -19,6 +19,16 @@ class StatusChip extends StatelessWidget {
     String label;
 
     switch (status.toLowerCase().trim()) {
+      case 'waiting_for_confirmation':
+      case 'waiting confirmation':
+      case 'pending_confirmation':
+      case 'pending confirmation':
+      case 'new_order':
+      case 'new order':
+        fg = isDark ? const Color(0xFFF59E0B) : const Color(0xFFD97706);
+        bg = fg.withAlpha(isDark ? 45 : 30);
+        label = 'New Order';
+        break;
       case 'pending':
         fg = isDark ? AppColors.statusPending : const Color(0xFFD97706);
         bg = fg.withAlpha(isDark ? 35 : 22);
@@ -99,13 +109,18 @@ class StatusChip extends StatelessWidget {
       case 'ready to serve':
       case 'ready':
       case 'food_ready':
+      case 'food ready':
         fg = isDark ? AppColors.statusReadyToServe : const Color(0xFF0D9488);
-        bg = fg.withAlpha(isDark ? 35 : 22);
+        bg = fg.withAlpha(isDark ? 45 : 30);
         label = 'Ready to Serve';
+        break;
+      case 'bill_requested':
+        fg = isDark ? const Color(0xFFFCD34D) : const Color(0xFF92400E);
+        bg = isDark ? const Color(0xFF78350F).withAlpha(140) : const Color(0xFFFEF3C7);
+        label = 'Bill Requested';
         break;
       case 'billed':
       case 'payment_due':
-      case 'bill_requested':
         fg = isDark ? const Color(0xFFFCD34D) : const Color(0xFF92400E);
         bg = isDark ? const Color(0xFF78350F).withAlpha(120) : const Color(0xFFFEF3C7);
         label = status.toLowerCase() == 'billed' ? 'Billed' : 'Payment Due';

@@ -45,7 +45,18 @@ class WaiterRequestsProvider extends ChangeNotifier {
   RequestFilter get activeFilter => _activeFilter;
   int get lastKnownPendingCount => _lastKnownPendingCount;
 
-  int get pendingCount => _requests.where((r) => r.isPending).length;
+  int get pendingCount {
+    final myWaiterId = _storage.waiterUser?.id;
+    return _requests.where((r) {
+      if (!r.isPending) return false;
+      if (myWaiterId != null) {
+        if (r.waiterId != null && r.waiterId != myWaiterId) return false;
+        final tblWid = ApiClient.getWaiterForTable(r.tableId);
+        if (tblWid != null && tblWid != myWaiterId) return false;
+      }
+      return true;
+    }).length;
+  }
   int get attendedCount => _requests.where((r) => r.isAttended).length;
 
   List<WaiterRequestModel> get filteredRequests {
@@ -143,12 +154,22 @@ class WaiterRequestsProvider extends ChangeNotifier {
       _consecutiveFailures = 0;
 
       // Check for incoming waiter requests: Livewire handleNewWaiterRequest()
-      final pendingList = list.where((r) => r.isPending).toList();
+      final myWaiterId = _storage.waiterUser?.id;
+      final pendingList = list.where((r) {
+        if (!r.isPending) return false;
+        if (myWaiterId != null) {
+          if (r.waiterId != null && r.waiterId != myWaiterId) return false;
+          final tblWid = ApiClient.getWaiterForTable(r.tableId);
+          if (tblWid != null && tblWid != myWaiterId) return false;
+        }
+        return true;
+      }).toList();
       final newPendingRequests = pendingList.where((r) => !_notifiedRequestIds.contains(r.id)).toList();
 
       if (newPendingRequests.isNotEmpty) {
         // Play dining bell chime & vibrate!
         _audio.playBell();
+        _audio.vibrateWaiterRequest();
         if (onNewRequest != null) {
           for (final req in newPendingRequests) {
             _notifiedRequestIds.add(req.id);

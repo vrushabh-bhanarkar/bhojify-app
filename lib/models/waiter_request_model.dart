@@ -1,3 +1,5 @@
+import '../core/utils/date_time_utils.dart';
+
 class WaiterRequestModel {
   final int id;
   final int tableId;
@@ -65,17 +67,9 @@ class WaiterRequestModel {
   }
 
   factory WaiterRequestModel.fromJson(Map<String, dynamic> json) {
-    DateTime parseDate(dynamic val) {
-      if (val == null) return DateTime.now();
-      if (val is DateTime) return val;
-      return DateTime.tryParse(val.toString()) ?? DateTime.now();
-    }
+    DateTime parseDate(dynamic val) => parseServerDateTime(val);
 
-    DateTime? parseNullableDate(dynamic val) {
-      if (val == null) return null;
-      if (val is DateTime) return val;
-      return DateTime.tryParse(val.toString());
-    }
+    DateTime? parseNullableDate(dynamic val) => parseNullableServerDateTime(val);
 
     final tableJson = json['table'];
     String tableNum = json['table_code']?.toString() ?? json['table_number']?.toString() ?? '';

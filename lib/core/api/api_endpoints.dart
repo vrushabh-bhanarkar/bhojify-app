@@ -15,6 +15,7 @@ class ApiEndpoints {
   static const String me = '$base/me';
   static const String switchBranch = '$base/switch-branch';
   static const String logout = '$base/logout';
+  static const String notificationsSummary = '$base/notifications/summary';
 
   // -------------------------------------------------------------
   // 2. Table Section APIs
@@ -28,10 +29,13 @@ class ApiEndpoints {
   static String tableForceUnlock(dynamic id) => '$base/tables/$id/force-unlock';
   static String tableOrders(dynamic id) => '$base/tables/$id/orders';
   static String assignWaiter(dynamic id) => '$base/tables/$id/assign-waiter';
+  static String removeWaiterAssignment(dynamic id) => '$base/tables/$id/assign-waiter';
   static const String todayReservations = '$base/reservations/today';
   static const String waiterRequests = '$base/waiter-requests';
   static String completeWaiterRequest(dynamic id) =>
       '$base/waiter-requests/$id/complete';
+  static const String waiters = '$base/waiters';
+  static const String tableAssignments = '$base/table-assignments';
 
   // -------------------------------------------------------------
   // 3. POS Section APIs
@@ -82,6 +86,14 @@ class ApiEndpoints {
   static const String posMergeTables = '$base/pos/merge-tables';
   static String posUpdateOrderWaiter(dynamic orderId) =>
       '$base/pos/orders/$orderId/waiter';
+  static const String pendingConfirmations = '$base/pos/pending-confirmations';
+  static String confirmKot(dynamic id) => '$base/pos/kots/$id/confirm';
+  static String updateKotStatus(dynamic id) => '$base/pos/kots/$id/status';
+  static String orderBill(dynamic id) => '$base/pos/orders/$id/bill';
+  static String orderTip(dynamic id) => '$base/pos/orders/$id/tip';
+  static String orderPayment(dynamic id) => '$base/pos/orders/$id/payment';
+  static const String posOffers = '$base/pos/offers';
+  static String orderOffer(dynamic id) => '$base/pos/orders/$id/offer';
 
   // -------------------------------------------------------------
   // Legacy / Backward Compatibility Aliases

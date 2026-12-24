@@ -25,14 +25,35 @@ class StorageService {
 
   // Base URL
   static const String _keyBaseUrl = 'server_base_url';
-  static const String defaultBaseUrl = 'https://resteraunt.n2nhostings.com';
+  static const String defaultBaseUrl = 'https://bhojify.45-129-86-101.nip.io';
 
-  String get baseUrl => _prefs.getString(_keyBaseUrl) ?? defaultBaseUrl;
+  String get baseUrl {
+    final saved = _prefs.getString(_keyBaseUrl);
+    if (saved == null || saved.isEmpty || saved.contains('resteraunt.n2nhostings.com')) {
+      return defaultBaseUrl;
+    }
+    return saved;
+  }
+
+  /// Returns the server base origin without path segments (e.g. "https://bhojify.45-129-87-65.nip.io")
+  String get baseOrigin {
+    try {
+      final uri = Uri.parse(baseUrl);
+      if (uri.hasScheme && uri.host.isNotEmpty) {
+        final portPart = uri.hasPort ? ':${uri.port}' : '';
+        return '${uri.scheme}://${uri.host}$portPart';
+      }
+    } catch (_) {}
+    return baseUrl;
+  }
+
   Future<void> setBaseUrl(String url) async => _prefs.setString(_keyBaseUrl, url);
 
   // Auth Token
   static const String _keyToken = 'auth_token';
   String? get token => _prefs.getString(_keyToken);
+  bool get isAuthenticated =>
+      token != null && token!.isNotEmpty && token != 'offline-fallback-token';
   Future<void> setToken(String? token) async {
     if (token == null) {
       await _prefs.remove(_keyToken);
@@ -170,6 +191,12 @@ class StorageService {
   int get pollIntervalSeconds => _prefs.getInt(_keyPollInterval) ?? 5;
   Future<void> setPollIntervalSeconds(int value) async =>
       _prefs.setInt(_keyPollInterval, value);
+
+  // Table View Type ('list', 'grid', 'layout') - Matches Web localStorage 'table_view_type'
+  static const String _keyTableViewType = 'table_view_type';
+  String get tableViewType => _prefs.getString(_keyTableViewType) ?? 'list';
+  Future<void> setTableViewType(String value) async =>
+      _prefs.setString(_keyTableViewType, value);
 
   // Offline Queued Orders
   static const String _keyOfflineOrders = 'offline_queued_orders';

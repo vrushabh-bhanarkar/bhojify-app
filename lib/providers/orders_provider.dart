@@ -12,7 +12,7 @@ class OrdersProvider extends ChangeNotifier {
   final AudioService _audio = AudioService();
   final StorageService _storage = StorageService.instance;
 
-  List<OrderModel> _orders = [];
+  List<OrderModel> _allOrders = [];
   bool _isLoading = false;
   OrderTabFilter _tabFilter = OrderTabFilter.assignedToMe;
   Timer? _pollingTimer;
@@ -20,6 +20,8 @@ class OrdersProvider extends ChangeNotifier {
   final Set<String> _notifiedOrderKeys = {};
   int _consecutiveFailures = 0;
   void Function(OrderModel)? onNewOrder;
+  void Function(OrderModel)? onNewOrderWaitingConfirmation;
+  void Function(OrderModel)? onFoodReady;
 
   bool get _canFetch =>
       _storage.waiterUser != null &&
@@ -37,19 +39,56 @@ class OrdersProvider extends ChangeNotifier {
     }
   }
 
-  List<OrderModel> get orders => _orders;
+  bool isOrderForCurrentWaiter(OrderModel o, {bool allowPendingUnassigned = false}) {
+    final myWaiterId = _storage.waiterUser?.id;
+    if (myWaiterId == null) return true;
+    if (o.waiterId == myWaiterId) return true;
+    if (o.waiterId != null && o.waiterId != myWaiterId) return false;
+
+    // Table-level assignment to current waiter
+    if (o.tableId > 0) {
+      final tblWid = ApiClient.getWaiterForTable(o.tableId);
+      final tblBwid = ApiClient.getBackupWaiterForTable(o.tableId);
+      if (tblWid == myWaiterId || tblBwid == myWaiterId) {
+        return true;
+      }
+    }
+
+    // o.waiterId is null (unassigned floor order)
+    if (allowPendingUnassigned && (o.isPendingAcceptance || o.isWaitingConfirmation)) {
+      return true;
+    }
+    return false;
+  }
+
+  static void _sortOrdersDescending(List<OrderModel> list) {
+    list.sort((a, b) {
+      final dateCmp = b.createdAt.compareTo(a.createdAt);
+      if (dateCmp != 0) return dateCmp;
+      return b.id.compareTo(a.id);
+    });
+  }
+
+  /// Scoped orders for the logged-in waiter (and pending unassigned orders needing acceptance)
+  List<OrderModel> get orders {
+    final myWaiterId = _storage.waiterUser?.id;
+    if (myWaiterId == null) return _allOrders;
+    return _allOrders.where((o) => isOrderForCurrentWaiter(o, allowPendingUnassigned: true)).toList();
+  }
+
+  /// All restaurant-wide orders from backend API
+  List<OrderModel> get allRestaurantOrders => _allOrders;
+
   bool get isLoading => _isLoading;
   OrderTabFilter get tabFilter => _tabFilter;
   int get lastKnownUnacceptedCount => _lastKnownUnacceptedCount;
 
   int get unacceptedAssignedCount {
-    final myWaiterId = _storage.waiterUser?.id;
-    return _orders.where((o) => o.waiterId == myWaiterId && o.isPendingAcceptance).length;
+    return _allOrders.where((o) => isOrderForCurrentWaiter(o, allowPendingUnassigned: true) && o.isPendingAcceptance).length;
   }
 
   int get readyToServeCount {
-    final myWaiterId = _storage.waiterUser?.id;
-    return _orders.where((o) => (myWaiterId == null || o.waiterId == myWaiterId) && o.isReadyToServe).length;
+    return _allOrders.where((o) => isOrderForCurrentWaiter(o) && o.isReadyToServe).length;
   }
 
   List<OrderModel> get filteredOrders {
@@ -57,16 +96,16 @@ class OrdersProvider extends ChangeNotifier {
 
     switch (_tabFilter) {
       case OrderTabFilter.assignedToMe:
-        if (myWaiterId == null) return _orders;
-        return _orders.where((o) => o.waiterId == myWaiterId).toList();
+        if (myWaiterId == null) return _allOrders;
+        return _allOrders.where((o) => o.waiterId == myWaiterId).toList();
       case OrderTabFilter.allActive:
-        return _orders.where((o) => !o.isCompleted && !o.isDeclined).toList();
+        return _allOrders.where((o) => isOrderForCurrentWaiter(o) && !o.isCompleted && !o.isDeclined).toList();
       case OrderTabFilter.pendingAcceptance:
-        return _orders.where((o) => o.isPendingAcceptance).toList();
+        return _allOrders.where((o) => isOrderForCurrentWaiter(o, allowPendingUnassigned: true) && o.isPendingAcceptance).toList();
       case OrderTabFilter.readyToServe:
-        return _orders.where((o) => o.isReadyToServe).toList();
+        return _allOrders.where((o) => isOrderForCurrentWaiter(o) && o.isReadyToServe).toList();
       case OrderTabFilter.history:
-        return _orders.where((o) => o.isCompleted || o.isDeclined).toList();
+        return _allOrders.where((o) => isOrderForCurrentWaiter(o) && (o.isCompleted || o.isDeclined)).toList();
     }
   }
 
@@ -105,7 +144,7 @@ class OrdersProvider extends ChangeNotifier {
 
   void onLogout() {
     stopPolling();
-    _orders = [];
+    _allOrders = [];
     _notifiedOrderKeys.clear();
     _lastKnownUnacceptedCount = 0;
     _consecutiveFailures = 0;
@@ -127,9 +166,8 @@ class OrdersProvider extends ChangeNotifier {
       final list = await _api.getRecentOrders();
       _consecutiveFailures = 0;
 
-      // Trigger audio alert when a new order assignment needs acceptance
-      final myWaiterId = _storage.waiterUser?.id;
-      final unacceptedList = list.where((o) => (o.waiterId == null || o.waiterId == myWaiterId) && o.isPendingAcceptance).toList();
+      // 1. Trigger audio alert when a new order assignment needs acceptance
+      final unacceptedList = list.where((o) => isOrderForCurrentWaiter(o, allowPendingUnassigned: true) && o.isPendingAcceptance).toList();
       final newUnacceptedOrders = unacceptedList.where((o) {
         final key = o.uuid.isNotEmpty ? o.uuid : o.id.toString();
         return !_notifiedOrderKeys.contains(key);
@@ -151,7 +189,49 @@ class OrdersProvider extends ChangeNotifier {
       }
       _lastKnownUnacceptedCount = unacceptedList.length;
 
-      _orders = List<OrderModel>.from(list);
+      // 2. Trigger audio alert when a new order round is waiting for confirmation
+      final waitingList = list.where((o) => isOrderForCurrentWaiter(o, allowPendingUnassigned: true) && o.isWaitingConfirmation).toList();
+      final newWaitingOrders = waitingList.where((o) {
+        final key = 'conf_${o.uuid.isNotEmpty ? o.uuid : o.id}';
+        return !_notifiedOrderKeys.contains(key);
+      }).toList();
+
+      if (newWaitingOrders.isNotEmpty) {
+        _audio.playOrderAlert();
+        for (final ord in newWaitingOrders) {
+          final key = 'conf_${ord.uuid.isNotEmpty ? ord.uuid : ord.id}';
+          _notifiedOrderKeys.add(key);
+          onNewOrderWaitingConfirmation?.call(ord);
+        }
+      }
+      for (final o in waitingList) {
+        final key = 'conf_${o.uuid.isNotEmpty ? o.uuid : o.id}';
+        _notifiedOrderKeys.add(key);
+      }
+
+      // 3. Check for ready to serve orders
+      final readyList = list.where((o) => isOrderForCurrentWaiter(o, allowPendingUnassigned: true) && o.isReadyToServe).toList();
+      final newReadyOrders = readyList.where((o) {
+        final key = 'ready_${o.uuid.isNotEmpty ? o.uuid : o.id}';
+        return !_notifiedOrderKeys.contains(key);
+      }).toList();
+
+      if (newReadyOrders.isNotEmpty) {
+        _audio.playBell();
+        _audio.vibrateOrderAlert();
+        for (final ord in newReadyOrders) {
+          final key = 'ready_${ord.uuid.isNotEmpty ? ord.uuid : ord.id}';
+          _notifiedOrderKeys.add(key);
+          onFoodReady?.call(ord);
+        }
+      }
+      for (final o in readyList) {
+        final key = 'ready_${o.uuid.isNotEmpty ? o.uuid : o.id}';
+        _notifiedOrderKeys.add(key);
+      }
+
+      _allOrders = List<OrderModel>.from(list);
+      _sortOrdersDescending(_allOrders);
     } catch (e) {
       _consecutiveFailures++;
     } finally {
@@ -165,11 +245,11 @@ class OrdersProvider extends ChangeNotifier {
   /// Accept order assignment: POST /orders/{uuid}/waiter/status
   Future<bool> acceptOrder(String orderUuid) async {
     // 1. Optimistic update
-    final index = _orders.indexWhere((o) => o.uuid == orderUuid || o.id.toString() == orderUuid);
+    final index = _allOrders.indexWhere((o) => o.uuid == orderUuid || o.id.toString() == orderUuid);
     OrderModel? original;
     if (index != -1) {
-      original = _orders[index];
-      _orders[index] = original.copyWith(
+      original = _allOrders[index];
+      _allOrders[index] = original.copyWith(
         waiterResponse: 'accepted',
         waiterResponseAt: DateTime.now(),
       );
@@ -180,9 +260,9 @@ class OrdersProvider extends ChangeNotifier {
     // 2. Network dispatch
     final success = await _api.acceptOrder(orderUuid);
     if (!success && original != null) {
-      final curIdx = _orders.indexWhere((o) => o.uuid == orderUuid || o.id.toString() == orderUuid);
+      final curIdx = _allOrders.indexWhere((o) => o.uuid == orderUuid || o.id.toString() == orderUuid);
       if (curIdx != -1) {
-        _orders[curIdx] = original;
+        _allOrders[curIdx] = original;
         notifyListeners();
       }
     } else {
@@ -194,11 +274,11 @@ class OrdersProvider extends ChangeNotifier {
   /// Decline order assignment: POST /orders/{uuid}/waiter/status
   Future<bool> declineOrder(String orderUuid, {String? reason}) async {
     // 1. Optimistic update
-    final index = _orders.indexWhere((o) => o.uuid == orderUuid || o.id.toString() == orderUuid);
+    final index = _allOrders.indexWhere((o) => o.uuid == orderUuid || o.id.toString() == orderUuid);
     OrderModel? original;
     if (index != -1) {
-      original = _orders[index];
-      _orders[index] = original.copyWith(
+      original = _allOrders[index];
+      _allOrders[index] = original.copyWith(
         waiterResponse: 'declined',
         waiterResponseAt: DateTime.now(),
       );
@@ -208,9 +288,9 @@ class OrdersProvider extends ChangeNotifier {
     // 2. Network dispatch
     final success = await _api.declineOrder(orderUuid, reason: reason);
     if (!success && original != null) {
-      final curIdx = _orders.indexWhere((o) => o.uuid == orderUuid || o.id.toString() == orderUuid);
+      final curIdx = _allOrders.indexWhere((o) => o.uuid == orderUuid || o.id.toString() == orderUuid);
       if (curIdx != -1) {
-        _orders[curIdx] = original;
+        _allOrders[curIdx] = original;
         notifyListeners();
       }
     } else {
@@ -224,6 +304,45 @@ class OrdersProvider extends ChangeNotifier {
     final success = await _api.updateOrderWaiter(orderId, waiterId);
     if (success) {
       await fetchOrders(isSilent: true);
+    }
+    return success;
+  }
+
+  /// Optimistically update an order's status/paymentStatus in local state.
+  void optimisticUpdateOrderStatus(
+    dynamic orderId, {
+    String? orderStatus,
+    String? paymentStatus,
+  }) {
+    final idx = _allOrders.indexWhere((o) => o.id.toString() == orderId.toString());
+    if (idx != -1) {
+      _allOrders[idx] = _allOrders[idx].copyWith(
+        orderStatus: orderStatus,
+        paymentStatus: paymentStatus,
+      );
+      notifyListeners();
+    }
+  }
+
+  /// Mark order served: POST /api/v1/waiter/pos/orders/{id}/status
+  Future<bool> markOrderServed(dynamic orderId) async {
+    final idx = _allOrders.indexWhere((o) => o.id.toString() == orderId.toString());
+    final original = idx != -1 ? _allOrders[idx] : null;
+    if (original != null) {
+      _allOrders[idx] = original.copyWith(orderStatus: 'served');
+      notifyListeners();
+    }
+
+    final success = await _api.markOrderServed(orderId);
+    if (success) {
+      _audio.playSuccess();
+      await fetchOrders(isSilent: true);
+    } else if (original != null) {
+      final curIdx = _allOrders.indexWhere((o) => o.id.toString() == orderId.toString());
+      if (curIdx != -1) {
+        _allOrders[curIdx] = original;
+        notifyListeners();
+      }
     }
     return success;
   }
@@ -245,6 +364,13 @@ class OrdersProvider extends ChangeNotifier {
       await fetchOrders(isSilent: true);
     }
     return success;
+  }
+
+  @visibleForTesting
+  void setOrdersForTesting(List<OrderModel> orders) {
+    _allOrders = List<OrderModel>.from(orders);
+    _sortOrdersDescending(_allOrders);
+    notifyListeners();
   }
 
   @override

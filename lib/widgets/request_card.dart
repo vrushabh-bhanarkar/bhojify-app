@@ -175,20 +175,44 @@ class RequestCard extends StatelessWidget {
                     ),
                   ],
                 ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.access_time, size: 13, color: isUrgent ? AppColors.statusPending : context.textMutedColor),
-                    const SizedBox(width: 3),
-                    Text(
-                      request.timeAgoDisplay,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: isUrgent ? AppColors.statusPending : context.textMutedColor,
-                        fontWeight: FontWeight.w600,
-                      ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7.5, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: isUrgent
+                        ? (isDark ? const Color(0xFF450A0A).withAlpha(190) : const Color(0xFFFEE2E2))
+                        : (isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9)),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: isUrgent
+                          ? (isDark ? const Color(0xFFF87171).withAlpha(200) : const Color(0xFFEF4444))
+                          : (isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1)),
+                      width: 1.2,
                     ),
-                  ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        isUrgent ? Icons.alarm : Icons.schedule_rounded,
+                        size: 11.5,
+                        color: isUrgent
+                            ? (isDark ? const Color(0xFFFECDD3) : const Color(0xFFB91C1C))
+                            : (isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569)),
+                      ),
+                      const SizedBox(width: 3.5),
+                      Text(
+                        request.timeAgoDisplay,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.2,
+                          color: isUrgent
+                              ? (isDark ? const Color(0xFFFECDD3) : const Color(0xFFB91C1C))
+                              : (isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569)),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
